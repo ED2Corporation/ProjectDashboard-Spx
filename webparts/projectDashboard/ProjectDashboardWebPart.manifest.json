@@ -21,10 +21,10 @@
         "default": "Advanced"
       },
       "title": {
-        "default": "ProjectDashboard"
+        "default": "WO-Dashboard"
       },
       "description": {
-        "default": "ProjectDashboard description"
+        "default": "Execution dashboard of the work orders: tasks, batches, releases and WO report."
       },
       "officeFabricIconFontName": "Page",
       "properties": {

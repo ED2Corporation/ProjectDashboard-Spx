@@ -22,6 +22,30 @@ export interface IRelease {
 
 export const RELEASES: IRelease[] = [
   {
+    version: '1.1.1.4',
+    date: '2026-11-30',
+    items: [
+      { area: 'App', text: 'The app is installed per site again (Site contents → New → App → WO-Dashboard): only sites that add the app show the web part. Same features as 1.1.1.3.' },
+    ],
+  },
+  {
+    version: '1.1.1.3',
+    date: '2026-11-30',
+    items: [
+      { area: 'App', text: 'The package can be made available to all sites from the app catalog (tenant-wide deployment), so the WO-Dashboard web part shows in the web part picker without adding the app to each site. Same features as 1.1.1.2.' },
+    ],
+  },
+  {
+    version: '1.1.1.2',
+    date: '2026-11-30',
+    items: [
+      { area: 'Summary', text: 'Summary is now the Production Purchase Order Schedule: one block per PO with a PO card (PO #, Customer, Internal ED2 #, % Completed, # WOs, Min / Max End Date) and, for each WO, a WO card (WO #, Part Number, Qty, Status, % Complete, Min / Max End Date) next to its Target Schedule.' },
+      { area: 'Summary', text: 'Target Schedule shows every lot of the WO: the PO delivery date (ETA), the projected date from the plan (Finish of the LOT task) and its units. A projection after the ETA is shown in red; a completed lot shows ✓.' },
+      { area: 'Summary', text: 'Indicators: On Track, Off Track, At Risk and Completed. Download PDF prints the same layout, in landscape.' },
+      { area: 'App', text: 'The app is now named WO-Dashboard in the app catalog, Site contents and the web part picker; the package file is wo-dashboard.sppkg. Same solution and web part ids, so existing pages keep working.' },
+    ],
+  },
+  {
     version: '1.0.6.16',
     date: '2026-11-26',
     items: [

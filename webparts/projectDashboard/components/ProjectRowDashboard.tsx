@@ -24,6 +24,7 @@ import ProjectCatalogEditor from "./ProjectCatalogEditor";
 import ValidatePanel from "./ValidatePanel";
 import { checkTaskSave, confirmSaveWarnings, ITaskSaveChange, lotIssues, OpFix, validateProject } from "../utils/OperationalChecks";
 import { buildFixPayloads } from "../utils/OperationalFixes";
+import { buildLotProgress, ILotProgress } from "../utils/LotSchedule";
 import styles from "./ProjectRowDashboard.module.scss";
 import { getTaskCompleteLockMessageFromJsonTable } from "../utils/TaskPersistencePayload";
 import { ViewerKey, filterTasksForViewer } from "../utils/viewerUtils";
@@ -40,6 +41,8 @@ export interface ProjectRowDashboardProps {
   catalogSp: SPFI;
   /** Called once gate data is ready so the parent can compute aggregate counts */
   onStatusReady?: (projectId: string, statusKey: "ontime" | "stalled" | "delayed" | "completed" | "archived", overallPct: number) => void;
+  /** Called when the LOT tasks of the plan are known — feeds the Summary report's Target Schedule */
+  onLotProgressReady?: (projectId: string, lots: ILotProgress[]) => void;
   /** Called after a catalog item is saved — use to reload the parent catalog list */
   onCatalogItemSaved?: () => void;
   /** App-level viewer selection — controls which tasks drive indicators and the task list. */
@@ -118,7 +121,7 @@ const SettingsIcon: React.FC = () => (
 // ─── Component ────────────────────────────────────────────────────────────────
 
 const ProjectRowDashboard: React.FC<ProjectRowDashboardProps> = ({
-  project, context, sp, catalogSp, onStatusReady, onCatalogItemSaved,
+  project, context, sp, catalogSp, onStatusReady, onLotProgressReady, onCatalogItemSaved,
   viewer: viewerProp, onViewerChange,
   isMoveFirst, isMoveLast, isReordering, onMoveFirst, onMoveUp, onMoveDown, onMoveLast,
 }) => {
@@ -321,6 +324,17 @@ const ProjectRowDashboard: React.FC<ProjectRowDashboardProps> = ({
     lastStatusReportRef.current = reportKey;
     onStatusReady(localProject.Title, key, overallPct);
   }, [gates, tasks, execTasks, viewer, localProject, onStatusReady]);
+
+  // Report the LOT tasks (finish / progress) to the catalog for the Summary report
+  const lastLotReportRef = useRef<string>('');
+  useEffect(() => {
+    if (!onLotProgressReady || tasks.length === 0) return;
+    const lots = buildLotProgress(tasks);
+    const reportKey = JSON.stringify(lots);
+    if (lastLotReportRef.current === reportKey) return;
+    lastLotReportRef.current = reportKey;
+    onLotProgressReady(localProject.Title, lots);
+  }, [tasks, localProject.Title, onLotProgressReady]);
 
   // Sync executionStatus to ED2-Projects.ProjectDetails so PO-Inbounds can read it
   const lastWrittenExecutionStatus = useRef<string | null>(null);

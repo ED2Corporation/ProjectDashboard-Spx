@@ -224,6 +224,7 @@ const UserManualPanel: React.FC<UserManualPanelProps> = ({ onClose }) => {
               {[
                 { bg: '#dff0de', fg: '#107c10', icon: '+', title: 'Create new project', desc: 'Opens the new work order form. Requires write permissions on the project catalog.' },
                 { bg: '#e8f2fb', fg: '#0078d4', icon: '↻', title: 'Reload list',         desc: 'Fetches updated projects from SharePoint. Useful when another user has made recent changes.' },
+                { bg: '#e8f2fb', fg: '#185FA5', icon: '▦', title: 'Summary',             desc: 'Production Purchase Order Schedule: one block per PO (PO card) with a row per WO (WO card + Target Schedule). Each lot shows its PO delivery date (ETA), the projected date from the plan (Finish of the LOT task, red when after the ETA, ✓ when complete) and its units. Download PDF prints the same report.' },
                 { bg: '#fef8e7', fg: '#b7791f', icon: '📖', title: 'User manual',         desc: 'Opens this panel. Available at any time without interrupting your work on the dashboard.' },
                 { bg: '#f3f3f3', fg: '#6b6b6b', icon: '▲▼', title: 'Collapse / Expand',  desc: 'Hides or shows the project list. The status badge row remains visible at all times.' },
               ].map(({ bg, fg, icon, title, desc }) => (
