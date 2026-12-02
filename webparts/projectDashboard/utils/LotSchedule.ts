@@ -79,6 +79,12 @@ export const lotEndRange = (entries: ILotScheduleEntry[]): { min: string; max: s
   return { min: dates[0] ?? "", max: dates[dates.length - 1] ?? "" };
 };
 
+/** WO dates: Need = ETA of the last lot (PO table); Projected = Finish of the last LOT task. */
+export const woScheduleDates = (entries: ILotScheduleEntry[]): { need: string; projected: string } => {
+  const max = (values: string[]): string => values.filter(Boolean).sort().pop() ?? "";
+  return { need: max(entries.map(e => e.eta)), projected: max(entries.map(e => e.projected)) };
+};
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "13-Nov"; "15-Jan-27" when the year is not the current one (PPT format). */

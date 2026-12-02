@@ -1,13 +1,29 @@
 @import '~@fluentui/react/dist/sass/References.scss';
 @import './styles/tokens';
 
+// ─── Slide look (approved PPT) ────────────────────────────────────────────────
+
+$r-font:       'Ubuntu Condensed', 'Arial Narrow', 'Segoe UI', Arial, sans-serif;
+$r-text:       #262626;
+$r-muted:      #595959;
+$r-line:       #63C3EA;
+$r-banner:     #1AAFE6;
+$r-section:    #2E75B6;
+$r-th:         #E7EAF6;
+$r-row-alt:    #F3F6FB;
+$r-green:      #00A060;
+$r-blue:       #0FA3D8;
+$r-late:       #C00000;
+
 // ─── Root ─────────────────────────────────────────────────────────────────────
 
 .report {
   padding: $sp-4 $sp-5 $sp-6;
-  font-family: $f-family;
+  font-family: $r-font;
   background: #fff;
-  color: $c-text;
+  color: $r-text;
+
+  button, input, textarea { font-family: $f-family; }
 }
 
 // ─── Page Header ──────────────────────────────────────────────────────────────
@@ -15,17 +31,17 @@
 .pageHeader {
   display: flex;
   flex-direction: column;
-  margin-bottom: $sp-3;
-  padding-bottom: $sp-3;
-  border-bottom: 1px solid $c-border-subtle;
-  gap: $sp-1;
+  margin-bottom: $sp-4;
+  gap: 6px;
 }
 
 .pageHeaderRow1 {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: $sp-4;
+  padding-bottom: 6px;
+  border-bottom: 1px solid $r-line;
 }
 
 .pageHeaderRow2 {
@@ -36,16 +52,15 @@
 }
 
 .pageTitle {
-  font-size: 28px;
-  font-weight: 700;
-  color: $c-text;
-  line-height: 1.2;
-  margin-bottom: 4px;
+  font-size: 36px;
+  font-weight: 400;
+  color: $r-text;
+  line-height: 1.1;
 }
 
 .pageLabel {
-  font-size: $f-sm;
-  color: $c-text-muted;
+  font-size: 17px;
+  color: $r-muted;
 }
 
 .notesBtnGroup {
@@ -92,16 +107,14 @@
 }
 
 .reportDateLabel {
-  font-size: 22px;
-  color: $c-text-secondary;
+  font-size: 15px;
+  color: $r-muted;
   white-space: nowrap;
-  font-weight: 700;
 }
 
 .reportDateDisplay {
-  font-size: 22px;
-  color: $c-text;
-  font-weight: 700;
+  font-size: 15px;
+  color: $r-text;
   white-space: nowrap;
 }
 
@@ -126,14 +139,17 @@
   display: flex;
   align-items: center;
   gap: $sp-3;
-  padding: 9px 16px;
-  background: #0197D6;
-  border-radius: $r-sm;
+  padding: 7px 14px;
+  background: $r-banner;
+  border-radius: 6px;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.25);
   color: #fff;
-  font-size: 13px;
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  margin-bottom: $sp-5;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 .bannerSep {
@@ -145,16 +161,16 @@
 
 .row1 {
   display: grid;
-  grid-template-columns: 2fr 3fr;
+  grid-template-columns: 1fr 1fr;
   gap: $sp-6;
   align-items: start;
-  margin-bottom: $sp-5;
+  margin-bottom: $sp-3;
 }
 
 .row2 {
   display: grid;
-  grid-template-columns: 2fr 3fr;
-  gap: $sp-6;
+  grid-template-columns: 1fr 1fr;
+  gap: $sp-4;
   align-items: start;
   margin-bottom: $sp-5;
 }
@@ -171,26 +187,27 @@
 .poSummary {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 0;
+  padding-left: 4px;
 }
 
 .summaryRow {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  font-size: $f-base;
-  line-height: 1.6;
+  gap: 5px;
+  font-size: 16px;
+  line-height: 1.4;
 }
 
 .summaryLabel {
   font-weight: 700;
-  color: $c-text;
+  color: $r-text;
   flex-shrink: 0;
   &::after { content: ':'; }
 }
 
 .summaryValue {
-  color: $c-text-secondary;
+  color: $r-text;
 }
 
 .summaryValueMismatch {
@@ -208,13 +225,10 @@
 // ─── Section Header ───────────────────────────────────────────────────────────
 
 .sectionHeader {
-  font-size: $f-xs;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #0197D6;
-  padding-bottom: $sp-2;
-  border-bottom: 2px solid #0197D6;
+  color: $r-section;
 }
 
 // ─── Phase / LOT table ────────────────────────────────────────────────────────
@@ -222,45 +236,46 @@
 .phaseTable {
   width: 100%;
   border-collapse: collapse;
-  font-size: $f-base;
+  font-size: 15px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 
   th {
-    padding: 5px 10px;
-    text-align: left;
+    padding: 10px 8px;
+    text-align: center;
     font-weight: 700;
-    border-bottom: 2px solid $c-border;
-    color: $c-text;
-    font-size: $f-sm;
+    color: $r-text;
     white-space: nowrap;
-    background: $c-surface-soft;
+    background: $r-th;
+    border-right: 2px solid #fff;
+    &:last-child { border-right: none; }
   }
 
   td {
-    padding: 5px 10px;
-    border-bottom: 1px solid $c-border-subtle;
-    color: $c-text-secondary;
+    padding: 10px 8px;
+    text-align: center;
+    color: $r-text;
     vertical-align: middle;
   }
 
-  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:nth-child(even) td { background: $r-row-alt; }
   tbody tr:hover td { background: $c-table-hover; }
 }
 
-.colNum    { width: 36px; text-align: center; }
-.colMetric { width: 90px; text-align: right; }
+.colNum    { width: 36px; }
+.colPhase  { text-align: left !important; }
+.colMetric { width: 90px; }
 
-.colLotNum   { width: 72px; text-align: left; white-space: nowrap; font-size: $f-sm; }
-.colShipment { width: 56px; text-align: center; }
-.colLotUnits { width: 90px; text-align: right; white-space: nowrap; }
+.colLotNum   { width: 72px; white-space: nowrap; }
+.colShipment { width: 64px; }
+.colLotUnits { width: 90px; white-space: nowrap; }
 
 .dateLate {
-  color: $c-delayed;
-  font-weight: 600;
+  color: $r-late;
 }
 
 .summaryValueLate {
-  color: $c-delayed;
-  font-weight: 600;
+  color: $r-late !important;
 }
 
 .lotRowExpanded td { background: $c-surface-soft; }
@@ -321,9 +336,10 @@
 
 // ─── Status labels (text, not pill) ───────────────────────────────────────────
 
-.statusCompleted  { color: #2D9B57; font-weight: 600; }
-.statusInProgress { color: #0197D6; font-weight: 600; }
-.statusNotStarted { color: $c-text-muted; }
+.statusCompleted  { color: $r-green; font-weight: 700; font-size: 13px; }
+.statusInProgress { color: $r-blue;  font-weight: 700; font-size: 13px; }
+.statusNotStarted { color: $r-muted; font-weight: 700; font-size: 13px; }
+.statusPlain      { color: $r-text;  font-size: 13px; }
 
 // ─── Gate badge selector ──────────────────────────────────────────────────────
 
@@ -389,9 +405,9 @@
 }
 
 .notesSectionTitle {
-  font-size: $f-base;
+  font-size: 16px;
   font-weight: 700;
-  color: $c-text;
+  color: $r-text;
 }
 
 .addNoteIconBtn {
@@ -423,9 +439,9 @@
 }
 
 .notesItem {
-  font-size: $f-base;
-  color: $c-text-secondary;
-  line-height: 1.5;
+  font-size: 16px;
+  color: $r-text;
+  line-height: 1.4;
   &:hover .noteIconBar { opacity: 1; }
 }
 

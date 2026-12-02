@@ -12,7 +12,7 @@ import SummaryModal from './SummaryModal';
 import { IProjectCatalogItem } from '../../../models/IProjectService';
 import { ProjectService } from '../services/ProjectService';
 import { ViewerKey } from '../utils/viewerUtils';
-import { ILotProgress } from '../utils/LotSchedule';
+import { ITaskListItem } from '../../../models';
 import styles from './ProjectsCatalogCard.module.scss';
 
 type StatusFilter = 'all' | 'ontime' | 'stalled' | 'delayed' | 'completed' | 'archived' | 'hidden' | 'waiting-approval';
@@ -136,9 +136,9 @@ const ProjectsCatalogCard: React.FC<IProjectsCatalogCardProps> = ({ sp, catalogS
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [statusMap, setStatusMap]       = useState<Record<string, StatusKey>>({});
   const [progressMap, setProgressMap]   = useState<Record<string, number>>({});
-  const [lotProgressMap, setLotProgressMap] = useState<Record<string, ILotProgress[]>>({});
-  const handleLotProgressReady = useCallback((projectId: string, lots: ILotProgress[]) => {
-    setLotProgressMap(prev => ({ ...prev, [projectId]: lots }));
+  const [tasksMap, setTasksMap]         = useState<Record<string, ITaskListItem[]>>({});
+  const handleTasksReady = useCallback((projectId: string, tasks: ITaskListItem[]) => {
+    setTasksMap(prev => (prev[projectId] === tasks ? prev : { ...prev, [projectId]: tasks }));
   }, []);
   const [searchText, setSearchText]     = useState('');
   const [sortField, setSortField]       = useState<SortField | null>(null);
@@ -306,7 +306,7 @@ const ProjectsCatalogCard: React.FC<IProjectsCatalogCardProps> = ({ sp, catalogS
           <button
             type="button"
             onClick={e => { e.stopPropagation(); setShowSummary(true); }}
-            title="Production Purchase Order Schedule across all work orders"
+            title={viewer === 'executive' ? 'Executive summary of the open work orders (PDF)' : 'Operations summary of the open work orders (PDF)'}
             style={{ fontSize: 11, padding: '3px 14px', border: '1px solid #B8D4F0', borderRadius: 6,
               background: '#F4F8FC', color: '#185FA5', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
             Summary
@@ -498,7 +498,7 @@ const ProjectsCatalogCard: React.FC<IProjectsCatalogCardProps> = ({ sp, catalogS
                   viewer={viewer}
                   onViewerChange={setViewer}
                   onStatusReady={handleStatusReady}
-                  onLotProgressReady={handleLotProgressReady}
+                  onTasksReady={handleTasksReady}
                   onCatalogItemSaved={reload}
                   isMoveFirst={idx === 0}
                   isMoveLast={idx === filteredProjects.length - 1}
@@ -520,7 +520,8 @@ const ProjectsCatalogCard: React.FC<IProjectsCatalogCardProps> = ({ sp, catalogS
         projects={openProjects}
         statusMap={statusMap}
         progressMap={progressMap}
-        lotProgressMap={lotProgressMap}
+        tasksMap={tasksMap}
+        viewer={viewer}
         onClose={() => setShowSummary(false)}
       />
     )}

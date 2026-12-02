@@ -8,6 +8,8 @@ import { IReportNote } from '../../../models/IReportNote';
 import { getTaskSteps, getTaskLot } from '../utils/TaskDescriptionBlob';
 import { appToday, toAppDate } from '../utils/DateUtils';
 import { uid } from './ReportNotesPanel';
+import { buildLotProgress, buildLotSchedule, woScheduleDates } from '../utils/LotSchedule';
+import { ensureReportFont, fmtLongDate, WO_STATUS_COLOR, WO_STATUS_LABEL } from '../utils/ReportStyle';
 import styles from './WOReportView.module.scss';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -24,6 +26,10 @@ interface WOReportViewProps {
   onSaveNote?:   (note: IReportNote) => Promise<void>;
   onUpdateNote?: (noteId: string, text: string) => Promise<void>;
   onDeleteNote?: (noteId: string) => Promise<void>;
+  /** WO status (same key as the catalog indicators) */
+  statusKey?:    string;
+  /** Executive copy: no status colors and no alerts */
+  plain?:        boolean;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -77,7 +83,7 @@ function gateStatus(complete: number): { label: string; cls: string } {
 function lotStatus(complete: number): { label: string; cls: string } {
   if (complete >= 100) return { label: 'Delivered',   cls: styles.statusCompleted  };
   if (complete > 0)    return { label: 'In Progress', cls: styles.statusInProgress };
-  return                      { label: 'Scheduled',   cls: styles.statusNotStarted };
+  return                      { label: 'Not Started', cls: styles.statusNotStarted };
 }
 
 // Default to Monday of the current running week (Sunday → previous Monday)
@@ -93,8 +99,9 @@ function currentReportMonday(): string {
 
 const WOReportView: React.FC<WOReportViewProps> = ({
   tasks, gates, activeGate, onGateClick, project, projectTitle, currentUser, onPrintReady,
-  onSaveNote, onUpdateNote, onDeleteNote,
+  onSaveNote, onUpdateNote, onDeleteNote, statusKey, plain = false,
 }) => {
+  useEffect(ensureReportFont, []);
   const reportRef      = useRef<HTMLDivElement>(null);
   const dateInputRef   = useRef<HTMLInputElement>(null);
   const historyDateRef = useRef<HTMLInputElement>(null);
@@ -204,18 +211,18 @@ const WOReportView: React.FC<WOReportViewProps> = ({
   }, [project]);
 
 
-  const needByDate = useMemo(() => {
-    const last = [...gates].reverse().find(g => g.Finish);
-    return last?.Finish;
-  }, [gates]);
-
-  const projectedDate = useMemo(() => {
-    let latest: Date | undefined;
-    for (const t of tasks) {
-      if (t.Finish && (!latest || t.Finish > latest)) latest = t.Finish;
-    }
-    return latest;
-  }, [tasks]);
+  // Need by = ETA of the last lot (PO table); Projected = Finish of the last LOT task.
+  // Without lots: finish of the last gate / latest task finish.
+  const { needByDate, projectedDate } = useMemo(() => {
+    const dates = woScheduleDates(buildLotSchedule(project?.ProjectDetails, buildLotProgress(tasks)));
+    const lastGate = [...gates].reverse().find(g => g.Finish);
+    const latestTask = tasks.map(t => toAppDate(t.Finish)).filter(Boolean).sort().pop() ?? '';
+    return {
+      needByDate:    dates.need || toAppDate(lastGate?.Finish),
+      projectedDate: dates.projected || latestTask,
+    };
+  }, [project?.ProjectDetails, tasks, gates]);
+  const projectedLate = !plain && !!needByDate && !!projectedDate && projectedDate > needByDate;
 
   // Notes for the selected report week — all notes anchored to that Monday.
   const activeNotesBySection = useMemo(() => {
@@ -280,12 +287,19 @@ const WOReportView: React.FC<WOReportViewProps> = ({
   const gatesWithNotes = visibleGates.filter(g => getActionNotesForGate(g.Gate).length > 0);
 
   // ── Identity strings ──────────────────────────────────────────────────────
-  const bannerParts: string[] = [];
-  if (project?.poNumberCustomer) {
-    const num = project.poNumberCustomer.replace(/\D/g, '');
-    bannerParts.push(`PO-${num || project.poNumberCustomer}`);
-  }
-  if (project?.WorkOrder) bannerParts.push(`WO-${project.WorkOrder}`);
+  const woNumber = project?.WorkOrder || project?.ProjectNumber || projectTitle || '';
+  const description = useMemo(() => {
+    try {
+      // PO row Description (PO-Inbounds): lots[].description, or a WO-level key
+      const pd = JSON.parse(project?.ProjectDetails ?? '{}') as Record<string, unknown>;
+      const lots = Array.isArray(pd.lots) ? (pd.lots as Array<Record<string, unknown>>) : [];
+      const fromLot = lots.map(l => l.description).find(v => typeof v === 'string' && v.trim());
+      return String(fromLot ?? pd.Description ?? pd.description ?? pd.PartDescription ?? pd.partDescription ?? '');
+    } catch { return ''; }
+  }, [project?.ProjectDetails]);
+  const statusLabel = statusKey ? WO_STATUS_LABEL[statusKey] : undefined;
+  const statusColor = !plain && statusKey ? WO_STATUS_COLOR[statusKey] : undefined;
+  const statusCls = (cls: string): string => (plain ? styles.statusPlain : cls);
 
   // ── Note handlers ─────────────────────────────────────────────────────────
   const startEdit = (n: IReportNote): void => {
@@ -396,7 +410,7 @@ const WOReportView: React.FC<WOReportViewProps> = ({
         {/* Row 1: title + report date */}
         <div className={styles.pageHeaderRow1}>
           <div className={styles.pageTitle}>
-            Purchase Order: {project?.ProjectNumber ?? projectTitle}
+            Work Order: {woNumber}
           </div>
           <div className={styles.reportDateGroup}>
             <span className={styles.reportDateLabel}>Report</span>
@@ -549,39 +563,37 @@ const WOReportView: React.FC<WOReportViewProps> = ({
         {/* Col 1 — Banner + PO Summary */}
         <div className={styles.rowCell}>
 
-          {bannerParts.length > 0 && (
+          {woNumber && (
             <div className={styles.identityBanner}>
-              {bannerParts.map((part, i) => (
-                <React.Fragment key={part}>
-                  {i > 0 && <span className={styles.bannerSep}>|</span>}
-                  <span>{part}</span>
-                </React.Fragment>
-              ))}
+              <span>WO-{woNumber}</span>
+              <span className={styles.bannerSep}>|</span>
+              <span>LOT Schedule</span>
             </div>
           )}
 
           {project && (
             <div className={styles.poSummary}>
-              {project.PartNumber && <div className={styles.summaryRow}><span className={styles.summaryLabel}>Part Number</span><span className={styles.summaryValue}>{project.PartNumber}</span></div>}
-              {project.Customer   && <div className={styles.summaryRow}><span className={styles.summaryLabel}>Customer</span><span className={styles.summaryValue}>{project.Customer}</span></div>}
-              {project.Units && (() => {
+              <div className={styles.summaryRow}><span className={styles.summaryLabel}>Part Number</span><span className={styles.summaryValue}>{project.PartNumber || '—'}</span></div>
+              {description && <div className={styles.summaryRow}><span className={styles.summaryLabel}>Description</span><span className={styles.summaryValue}>{description}</span></div>}
+              {(() => {
                 let lotsTotal = 0;
                 try {
                   const pd = JSON.parse(project.ProjectDetails ?? '{}');
                   if (Array.isArray(pd.lots)) {
-                    lotsTotal = (pd.lots as Array<{units?: number}>).reduce((s, l) => s + (l.units ?? 0), 0);
+                    lotsTotal = (pd.lots as Array<{units?: number}>).reduce((sum, l) => sum + (l.units ?? 0), 0);
                   }
                 } catch { /* ignore */ }
-                const mismatch = lotsTotal > 0 && lotsTotal !== project.Units;
+                const mismatch = !plain && !!project.Units && lotsTotal > 0 && lotsTotal !== project.Units;
                 return (
                   <div className={styles.summaryRow}>
                     <span className={styles.summaryLabel}>Quantity</span>
                     <span className={styles.summaryValue}>
-                      {project.Units}
+                      {project.Units || '—'}
                       {mismatch && (
                         <span
                           className={styles.summaryValueMismatch}
                           title={`SP Units = ${project.Units}, but Σ lots = ${lotsTotal}. PO-Inbounds needs to sync.`}
+                          data-no-print
                         >
                           {` → ${lotsTotal} expected`}
                         </span>
@@ -590,16 +602,16 @@ const WOReportView: React.FC<WOReportViewProps> = ({
                   </div>
                 );
               })()}
-              <div className={styles.summaryRow}><span className={styles.summaryLabel}>Need by Date</span><span className={styles.summaryValue}>{fmtDate(needByDate)}</span></div>
+              {statusLabel && (
+                <div className={styles.summaryRow}>
+                  <span className={styles.summaryLabel}>Status</span>
+                  <span className={styles.summaryValue} style={statusColor ? { color: statusColor } : undefined}>{statusLabel}</span>
+                </div>
+              )}
+              <div className={styles.summaryRow}><span className={styles.summaryLabel}>Need by Date</span><span className={styles.summaryValue}>{fmtLongDate(needByDate)}</span></div>
               <div className={styles.summaryRow}>
                 <span className={styles.summaryLabel}>Projected Date</span>
-                {projectedDate ? (
-                  <span className={`${styles.summaryValue} ${needByDate && projectedDate > needByDate ? styles.summaryValueLate : ''}`}>
-                    {fmtDate(projectedDate)}
-                  </span>
-                ) : (
-                  <span className={`${styles.summaryValue} ${styles.summaryValueTbd}`}>TBD</span>
-                )}
+                <span className={`${styles.summaryValue} ${projectedLate ? styles.summaryValueLate : ''}`}>{fmtLongDate(projectedDate)}</span>
               </div>
             </div>
           )}
@@ -691,8 +703,8 @@ const WOReportView: React.FC<WOReportViewProps> = ({
                     style={{ cursor: 'pointer' }}
                   >
                     <td>{i + 1}</td>
-                    <td>{g.Gate}</td>
-                    <td><span className={cls}>{label}</span></td>
+                    <td className={styles.colPhase}>{g.Gate}</td>
+                    <td><span className={statusCls(cls)}>{label}</span></td>
                     <td className={styles.colMetric}>{Math.round(g.Complete)}%</td>
                   </tr>
                 );
@@ -776,8 +788,8 @@ const WOReportView: React.FC<WOReportViewProps> = ({
                               <span className={styles.lotReleasedNote}>{lotReleased} rec.</span>
                             )}
                           </td>
-                          <td><span className={cls}>{label}</span></td>
-                          <td className={lotIsLate ? styles.dateLate : undefined}>{fmtDate(lotProjectedStr)}</td>
+                          <td><span className={statusCls(cls)}>{label}</span></td>
+                          <td className={lotIsLate && !plain ? styles.dateLate : undefined}>{fmtDate(lotProjectedStr)}</td>
                           <td>{fmtDate(etaDate)}</td>
                           <td className={styles.colLotUnits}>
                             {contractUnits !== undefined && woLotsTotal > 0
@@ -799,8 +811,8 @@ const WOReportView: React.FC<WOReportViewProps> = ({
                               <td className={styles.lotBatchCell}>
                                 {shipped !== null ? shipped : '—'}
                               </td>
-                              <td><span className={sCls}>{sLabel}</span></td>
-                              <td className={`${styles.lotBatchCell} ${etaStr && step.finish > etaStr ? styles.dateLate : ''}`}>{fmtDate(step.finish)}</td>
+                              <td><span className={statusCls(sCls)}>{sLabel}</span></td>
+                              <td className={`${styles.lotBatchCell} ${!plain && etaStr && step.finish > etaStr ? styles.dateLate : ''}`}>{fmtDate(step.finish)}</td>
                               <td className={styles.lotBatchCell}>{fmtDate(etaDate)}</td>
                               <td className={styles.colLotUnits}>
                                 {contractUnits !== undefined

@@ -1,5 +1,6 @@
 import { ITaskListItem } from '../../../../models';
-import { buildLotProgress, buildLotSchedule, fmtScheduleDate, lotEndRange } from '../LotSchedule';
+import { buildLotProgress, buildLotSchedule, fmtScheduleDate, lotEndRange, woScheduleDates } from '../LotSchedule';
+import { fmtLongDate } from '../ReportStyle';
 
 const lotTask = (id: string, name: string, lotNo: number, finish: string, complete = 0): ITaskListItem => ({
   Id: id, Title: `5.0${lotNo}`, Gate: 'G', Task: name, Complete: complete,
@@ -38,5 +39,26 @@ describe('LotSchedule', () => {
 
   it('returns an empty schedule when the WO has no lots', () => {
     expect(buildLotSchedule(undefined, [])).toEqual([]);
+  });
+
+  it('WO dates: need = last lot ETA, projected = last LOT task finish', () => {
+    const details = JSON.stringify({ lots: [
+      { lotNo: 1, units: 80, eta: '2026-11-25' },
+      { lotNo: 2, units: 90, eta: '2026-11-30' },
+    ] });
+    const schedule = buildLotSchedule(details, [
+      { lotNo: 1, task: 'Ship 80', finish: '2026-11-25', complete: 100 },
+      { lotNo: 2, task: 'Ship 90', finish: '2026-12-04', complete: 0 },
+    ]);
+    expect(woScheduleDates(schedule)).toEqual({ need: '2026-11-30', projected: '2026-12-04' });
+    expect(woScheduleDates([])).toEqual({ need: '', projected: '' });
+  });
+
+  it('formats long dates like the WO slide', () => {
+    expect(fmtLongDate('2026-11-30')).toBe('November 30th, 2026');
+    expect(fmtLongDate('2026-12-01')).toBe('December 1st, 2026');
+    expect(fmtLongDate('2026-12-12')).toBe('December 12th, 2026');
+    expect(fmtLongDate('2026-12-22')).toBe('December 22nd, 2026');
+    expect(fmtLongDate('')).toBe('TBD');
   });
 });

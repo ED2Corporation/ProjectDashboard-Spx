@@ -1,36 +1,26 @@
 import * as React from 'react';
-import { useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { IProjectCatalogItem } from '../../../models/IProjectService';
-import { buildLotSchedule, fmtScheduleDate, ILotProgress, ILotScheduleEntry, lotEndRange } from '../utils/LotSchedule';
+import { ITaskListItem } from '../../../models';
+import { buildLotProgress, buildLotSchedule, fmtScheduleDate, ILotScheduleEntry, woScheduleDates } from '../utils/LotSchedule';
+import { ensureReportFont, REPORT_FONT, REPORT_LATE, WO_STATUS_COLOR, WO_STATUS_LABEL, WoStatusKey } from '../utils/ReportStyle';
+import { appToday } from '../utils/DateUtils';
+import { GroupByGate } from '../utils/GroupByGate';
+import { filterTasksForViewer, ViewerKey } from '../utils/viewerUtils';
+import WOReportView from './WOReportView';
 
-type StatusKey = 'ontime' | 'stalled' | 'delayed' | 'completed' | 'archived' | 'waiting-approval';
-
-const LABEL: Record<string, string> = {
-  completed:          'COMPLETED',
-  ontime:             'ON TRACK',
-  stalled:            'OFF TRACK',
-  delayed:            'AT RISK',
-  archived:           'ARCHIVED',
-  'waiting-approval': 'PENDING',
-};
-
-const COLOR: Record<string, string> = {
-  completed:          '#16A34A',
-  ontime:             '#0284C7',
-  stalled:            '#D97706',
-  delayed:            '#DC2626',
-  archived:           '#94A3B8',
-  'waiting-approval': '#7C3AED',
-};
-
-const LATE = '#DC2626';
+// Summary report (replica of the approved PPT slides), one version per viewer:
+//  executive  — discreet: no indicators, colors or alerts (may be shared with suppliers)
+//  operations — indicators band, status colors and late projections
+// Pages: summary table · Production Purchase Order Schedule · one WO ledger per WO.
 
 export interface SummaryModalProps {
   projects: IProjectCatalogItem[];
-  statusMap: Record<string, StatusKey>;
+  statusMap: Record<string, WoStatusKey>;
   progressMap: Record<string, number>;
-  /** LOT tasks of each WO plan (by project Title) — projected delivery of each lot */
-  lotProgressMap?: Record<string, ILotProgress[]>;
+  /** Plan tasks of each WO (by project Title), reported by the catalog rows */
+  tasksMap?: Record<string, ITaskListItem[]>;
+  viewer: ViewerKey;
   onClose: () => void;
 }
 
@@ -38,270 +28,324 @@ export interface SummaryModalProps {
 
 interface IWoRow {
   project: IProjectCatalogItem;
-  statusKey: StatusKey;
+  po: string;
+  wo: string;
+  statusKey: WoStatusKey;
   pct?: number;
   schedule: ILotScheduleEntry[];
-  range: { min: string; max: string };
+  need: string;
+  projected: string;
+  tasks?: ITaskListItem[];
 }
 
-interface IPoGroup {
-  po: string;
-  customer: string;
-  internalPo: string;
-  pct?: number;
-  range: { min: string; max: string };
-  wos: IWoRow[];
-}
+const numericFirst = (a: string, b: string): number =>
+  (Number(a) || Infinity) - (Number(b) || Infinity) || a.localeCompare(b);
 
-function buildGroups(
+function buildRows(
   projects: IProjectCatalogItem[],
-  statusMap: Record<string, StatusKey>,
+  statusMap: Record<string, WoStatusKey>,
   progressMap: Record<string, number>,
-  lotProgressMap: Record<string, ILotProgress[]>
-): IPoGroup[] {
-  const map = new Map<string, IProjectCatalogItem[]>();
-  projects.forEach(p => {
-    const po = p.poNumberCustomer || '—';
-    map.set(po, [...(map.get(po) ?? []), p]);
-  });
-
-  return Array.from(map.entries())
-    .sort(([a], [b]) => (a === '—' ? 1 : b === '—' ? -1 : a.localeCompare(b)))
-    .map(([po, items]) => {
-      const wos: IWoRow[] = items
-        .slice()
-        .sort((a, b) => (a.ProjectNumber ?? '').localeCompare(b.ProjectNumber ?? ''))
-        .map(p => {
-          const schedule = buildLotSchedule(p.ProjectDetails, lotProgressMap[p.Title]);
-          return {
-            project: p,
-            statusKey: statusMap[p.Title] ?? 'ontime',
-            pct: progressMap[p.Title],
-            schedule,
-            range: lotEndRange(schedule),
-          };
-        });
-      const pcts = wos.map(w => w.pct).filter((v): v is number => v !== undefined);
-      const mins = wos.map(w => w.range.min).filter(Boolean).sort();
-      const maxs = wos.map(w => w.range.max).filter(Boolean).sort();
+  tasksMap: Record<string, ITaskListItem[]>
+): IWoRow[] {
+  return projects
+    .map(p => {
+      const tasks = tasksMap[p.Title];
+      const schedule = buildLotSchedule(p.ProjectDetails, tasks ? buildLotProgress(tasks) : []);
+      const { need, projected } = woScheduleDates(schedule);
       return {
-        po,
-        customer: items.find(p => p.Customer)?.Customer ?? '',
-        internalPo: items.find(p => p.poNumberED2)?.poNumberED2 ?? '—',
-        pct: pcts.length ? Math.round(pcts.reduce((s, v) => s + v, 0) / pcts.length) : undefined,
-        range: { min: mins[0] ?? '', max: maxs[maxs.length - 1] ?? '' },
-        wos,
+        project: p,
+        po: p.poNumberCustomer || '',
+        wo: p.WorkOrder || p.ProjectNumber || p.Title,
+        statusKey: statusMap[p.Title] ?? 'ontime',
+        pct: progressMap[p.Title],
+        schedule, need, projected, tasks,
       };
-    });
+    })
+    .sort((a, b) => numericFirst(a.po, b.po) || numericFirst(a.wo, b.wo));
 }
 
-// ─── Styles (inline, so the PDF prints the same markup) ───────────────────────
+// ─── Styles (slide look) ──────────────────────────────────────────────────────
+
+const TEXT = '#262626';
+const MUTED = '#595959';
 
 const S = {
   overlay: {
     position: 'fixed' as const, inset: 0, zIndex: 9500,
     background: 'rgba(15,23,42,0.55)', backdropFilter: 'blur(2px)',
-    display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
-    padding: '40px 20px', overflowY: 'auto' as const,
+    display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3vh 3vw',
   },
+  // Card sized to the screen: fixed header with the actions, scrollable report body
   modal: {
     background: '#fff', borderRadius: 10, boxShadow: '0 12px 48px rgba(0,0,0,.22)',
-    width: '100%', maxWidth: 1240, padding: '28px 32px 32px',
+    width: '94vw', maxWidth: 1400, height: '94vh', display: 'flex', flexDirection: 'column', overflow: 'hidden',
     fontFamily: "'Segoe UI', Arial, sans-serif",
   } as React.CSSProperties,
-  title: { fontSize: 26, fontWeight: 600, color: '#2C2C2A', margin: 0 },
-  subtitle: { fontSize: 12, color: '#64748B', margin: '4px 0 2px' },
-  dateLabel: { fontSize: 10, fontWeight: 700, color: '#EF4444', letterSpacing: '.06em', textTransform: 'uppercase' as const },
-  divider: { border: 'none', borderTop: '1px solid #56B3FA', margin: '12px 0 20px' },
-  badgesRow: { display: 'flex', gap: 28, marginBottom: 22, flexWrap: 'wrap' as const },
-  badge: (last: boolean): React.CSSProperties => ({
-    display: 'flex', alignItems: 'center', gap: 10, paddingRight: 28, borderRight: last ? undefined : '1px solid #E2E8F0',
-  }),
-  // PO row: a soft frame that holds the PO card and its WO rows
-  poBlock: {
-    display: 'flex', gap: 10, alignItems: 'stretch', padding: 8, marginBottom: 12,
-    background: '#F1F5F9', border: '1px solid #CBD5E1', borderLeft: '4px solid #185FA5', borderRadius: 8,
-    pageBreakInside: 'avoid' as const,
-  },
-  card: {
-    flex: '0 0 auto', padding: '8px 10px', display: 'grid', gridTemplateColumns: 'auto auto', columnGap: 10, rowGap: 3,
-    alignContent: 'start', fontSize: 11,
+  cardHeader: {
+    display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px',
+    borderBottom: '1px solid #E2E8F0', background: '#F8FAFC', flexShrink: 0,
   } as React.CSSProperties,
-  // WO row: a white card that holds the WO summary and its Target Schedule
-  woRowFrame: {
-    display: 'flex', gap: 8, alignItems: 'stretch', background: '#fff',
-    border: '1px solid #E2E8F0', borderRadius: 6, padding: 4,
-  },
-  woCardFill: { background: '#F8FAFC', borderRadius: 4, borderRight: '1px solid #E2E8F0' },
-  cardLabel: { fontSize: 9, fontWeight: 700, color: '#64748B', textTransform: 'uppercase' as const, letterSpacing: '.05em', whiteSpace: 'nowrap' as const },
-  cardValue: { color: '#1E293B', fontWeight: 600, whiteSpace: 'nowrap' as const },
-  cardTitle: { gridColumn: '1 / -1', fontSize: 14, fontWeight: 800, color: '#0F172A', marginBottom: 2 },
-  woList: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' as const, gap: 8 },
-  scheduleWrap: { flex: 1, minWidth: 0, overflowX: 'auto' as const, alignSelf: 'center' },
-  table: { borderCollapse: 'collapse' as const, fontSize: 11 },
-  thLabel: { background: '#E5EAF5', color: '#334155', fontWeight: 700, fontSize: 9, textTransform: 'uppercase' as const, padding: '4px 8px', textAlign: 'left' as const, whiteSpace: 'nowrap' as const, border: '1px solid #fff' },
-  th: { background: '#E5EAF5', color: '#334155', fontWeight: 700, padding: '4px 10px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, border: '1px solid #fff', minWidth: 70 },
-  td: { padding: '4px 10px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, border: '1px solid #fff', background: '#F4F7FC', color: '#334155' },
-  empty: { color: '#94A3B8', fontSize: 11, padding: '6px 0' },
-  actions: { display: 'flex', gap: 10, marginTop: 24, justifyContent: 'flex-end' },
+  cardTitle: { flex: 1, fontSize: 14, fontWeight: 600, color: '#1E293B' },
+  cardBody: { flex: 1, minHeight: 0, overflowY: 'auto' as const, padding: '16px 20px' },
+  report: { fontFamily: REPORT_FONT, color: TEXT } as React.CSSProperties,
+  page: { padding: '12px 28px 28px', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } as React.CSSProperties,
+  pageGap: { borderTop: '1px dashed #CBD5E1', margin: '8px 0 16px' },
+  title: { fontSize: 36, fontWeight: 400, color: TEXT, lineHeight: 1.1, margin: 0 },
+  rule: { borderBottom: '1px solid #A6A6A6', paddingBottom: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16 },
+  updated: { fontSize: 13, color: '#FF0000', letterSpacing: '.04em', whiteSpace: 'nowrap' as const, alignSelf: 'flex-end', transform: 'translateY(20px)' },
+  subtitle: { fontSize: 17, color: MUTED, margin: '8px 0 0 12px' },
+  band: { display: 'flex', justifyContent: 'space-around', alignItems: 'center', margin: '28px 0 8px' },
+  bandItem: (last: boolean): React.CSSProperties => ({
+    display: 'flex', alignItems: 'center', gap: 14, flex: 1, justifyContent: 'center',
+    borderRight: last ? undefined : '3px solid #D9D9D9', padding: '6px 0',
+  }),
+  dot: (color: string): React.CSSProperties => ({ width: 14, height: 14, borderRadius: '50%', background: color, display: 'inline-block' }),
+  bandNum: (color: string): React.CSSProperties => ({ fontSize: 34, fontWeight: 700, color, lineHeight: 1 }),
+  bandLabel: { fontSize: 17, fontWeight: 700, color: TEXT, textTransform: 'uppercase' as const },
+  tableWrap: { display: 'flex', justifyContent: 'center', marginTop: 32 },
+  table: { borderCollapse: 'collapse' as const, fontSize: 16, color: TEXT },
+  th: { background: '#E7EAF6', fontWeight: 700, padding: '12px 14px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, borderRight: '2px solid #fff' },
+  td: { padding: '12px 14px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, borderRight: '2px solid #fff' },
+  tdTight: { padding: '6px 12px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, borderRight: '2px solid #fff', minWidth: 74 },
+  rowBg: (i: number): React.CSSProperties => ({ background: i % 2 ? '#F3F6FB' : '#fff' }),
+  empty: { color: '#94A3B8', fontSize: 14, padding: '24px 0', textAlign: 'center' as const },
   btnPdf: { padding: '7px 18px', borderRadius: 6, border: '1px solid #185FA5', background: '#185FA5', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' },
   btnClose: { padding: '7px 18px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#fff', color: '#475569', fontSize: 12, fontWeight: 600, cursor: 'pointer' },
 };
 
 const fmt = (ymd: string): string => (ymd ? fmtScheduleDate(ymd) : '—');
-const pctText = (v?: number): string => (v === undefined ? '—' : `${v}%`);
+const pctText = (v?: number): string => (v === undefined ? '—' : `${Math.round(v)}%`);
 
 // ─── Pieces ───────────────────────────────────────────────────────────────────
 
-const Field: React.FC<{ label: string; value: React.ReactNode; color?: string }> = ({ label, value, color }) => (
+const PageHeader: React.FC<{ title: string; subtitle: string; updated?: string }> = ({ title, subtitle, updated }) => (
   <>
-    <span style={S.cardLabel}>{label}</span>
-    <span style={{ ...S.cardValue, ...(color ? { color } : {}) }}>{value}</span>
+    <div style={S.rule}>
+      <h2 style={S.title}>{title}</h2>
+      {updated && <span style={S.updated}>UPDATED: {updated}</span>}
+    </div>
+    <div style={S.subtitle}>{subtitle}</div>
   </>
 );
 
-const TargetSchedule: React.FC<{ schedule: ILotScheduleEntry[] }> = ({ schedule }) => {
-  if (schedule.length === 0) return <div style={S.empty}>No lots defined in the PO table.</div>;
+const IndicatorBand: React.FC<{ rows: IWoRow[] }> = ({ rows }) => {
+  const count = (key: WoStatusKey): number => rows.filter(r => r.statusKey === key).length;
+  const items: Array<{ key: WoStatusKey; label: string }> = [
+    { key: 'completed', label: 'Delivered' },
+    { key: 'ontime',    label: 'On Track' },
+    { key: 'stalled',   label: 'Off Track' },
+    { key: 'delayed',   label: 'At-Risk' },
+  ];
   return (
-    <table style={S.table}>
-      <thead>
-        <tr>
-          <th style={S.thLabel}>Lot</th>
-          {schedule.map(e => <th key={e.lotNo} style={S.th}>{e.label}</th>)}
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td style={{ ...S.thLabel, background: '#EEF2F9' }}>ETA (PO)</td>
-          {schedule.map(e => <td key={e.lotNo} style={S.td}>{fmt(e.eta)}</td>)}
-        </tr>
-        <tr>
-          <td style={{ ...S.thLabel, background: '#EEF2F9' }}>Projected</td>
-          {schedule.map(e => (
-            <td
-              key={e.lotNo}
-              style={{ ...S.td, ...(e.late ? { color: LATE, fontWeight: 700 } : {}), ...(e.complete >= 100 ? { color: COLOR.completed, fontWeight: 700 } : {}) }}
-              title={e.late ? 'Projected after the PO delivery date' : e.complete >= 100 ? 'Lot completed' : undefined}
-            >
-              {fmt(e.projected)}{e.complete >= 100 ? ' ✓' : ''}
-            </td>
-          ))}
-        </tr>
-        <tr>
-          <td style={{ ...S.thLabel, background: '#EEF2F9' }}>Qty</td>
-          {schedule.map(e => <td key={e.lotNo} style={{ ...S.td, fontWeight: 700 }}>{e.units || '—'}</td>)}
-        </tr>
-      </tbody>
-    </table>
+    <div style={S.band}>
+      {items.map((it, i) => (
+        <div key={it.key} style={S.bandItem(i === items.length - 1)}>
+          <span style={S.dot(WO_STATUS_COLOR[it.key])} />
+          <span style={S.bandNum(WO_STATUS_COLOR[it.key])}>{count(it.key)}</span>
+          <span style={S.bandLabel}>{it.label}</span>
+        </div>
+      ))}
+    </div>
   );
 };
 
+const StatusText: React.FC<{ statusKey: WoStatusKey; plain: boolean }> = ({ statusKey, plain }) => (
+  <span style={plain ? undefined : { color: WO_STATUS_COLOR[statusKey] }}>{WO_STATUS_LABEL[statusKey] ?? 'ON TRACK'}</span>
+);
+
+/** Page 1 — Executive: PO / Customer columns, no status. Operations: WO Status in color. */
+const SummaryTable: React.FC<{ rows: IWoRow[]; executive: boolean }> = ({ rows, executive }) => (
+  <div style={S.tableWrap}>
+    <table style={S.table}>
+      <thead>
+        <tr>
+          {executive && <th style={S.th}>PO Number</th>}
+          {executive && <th style={S.th}>Customer</th>}
+          <th style={S.th}>WO</th>
+          <th style={{ ...S.th, minWidth: 150 }}>Part Number</th>
+          <th style={S.th}>Qty</th>
+          {!executive && <th style={S.th}>WO Status</th>}
+          <th style={{ ...S.th, minWidth: 90 }}>Overall</th>
+          <th style={S.th}>Need Date</th>
+          <th style={S.th}>Projected Date</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={r.project.Title} style={S.rowBg(i)}>
+            {executive && <td style={S.td}>{r.po || '—'}</td>}
+            {executive && <td style={S.td}>{r.project.Customer || '—'}</td>}
+            <td style={S.td}>{r.wo}</td>
+            <td style={S.td}>{r.project.PartNumber || '—'}</td>
+            <td style={S.td}>{r.project.Units ?? '—'}</td>
+            {!executive && <td style={S.td}><StatusText statusKey={r.statusKey} plain={false} /></td>}
+            <td style={S.td}>{pctText(r.pct)}</td>
+            <td style={S.td}>{fmt(r.need)}</td>
+            <td style={S.td}>{fmt(r.projected)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
+/** Page 2 — one column per lot: projected date over its quantity. */
+const ScheduleTable: React.FC<{ rows: IWoRow[]; plain: boolean }> = ({ rows, plain }) => {
+  const lotCols = Math.max(1, ...rows.map(r => r.schedule.length));
+  const cols = Array.from({ length: lotCols }, (_, i) => i);
+  return (
+    <div style={{ ...S.tableWrap, marginTop: 20 }}>
+      <table style={{ ...S.table, fontSize: 15 }}>
+        <thead>
+          <tr>
+            <th style={S.th}>PO</th>
+            <th style={S.th}>PN</th>
+            <th style={S.th}>QTY</th>
+            <th style={{ ...S.th, minWidth: 110 }}>Status</th>
+            <th style={S.th} colSpan={lotCols}>Target Schedule</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <React.Fragment key={r.project.Title}>
+              <tr style={S.rowBg(i)}>
+                <td style={S.tdTight}>{r.po || '—'}</td>
+                <td style={S.tdTight}>{r.project.PartNumber || '—'}</td>
+                <td style={S.tdTight}>{r.project.Units ?? '—'}</td>
+                <td style={S.tdTight}><StatusText statusKey={r.statusKey} plain={plain} /></td>
+                {cols.map(c => {
+                  const e = r.schedule[c];
+                  const late = !plain && !!e?.late;
+                  return (
+                    <td key={c} style={{ ...S.tdTight, ...(late ? { color: REPORT_LATE } : {}) }}
+                      title={late ? 'Projected after the PO delivery date' : undefined}>
+                      {e ? fmt(e.projected || e.eta) : ''}
+                    </td>
+                  );
+                })}
+              </tr>
+              <tr style={S.rowBg(i)}>
+                <td style={S.tdTight} /><td style={S.tdTight} /><td style={S.tdTight} /><td style={S.tdTight} />
+                {cols.map(c => <td key={c} style={S.tdTight}>{r.schedule[c] ? r.schedule[c].units : ''}</td>)}
+              </tr>
+            </React.Fragment>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+const noop = (): void => undefined;
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
-const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progressMap, lotProgressMap = {}, onClose }) => {
+const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progressMap, tasksMap = {}, viewer, onClose }) => {
+  useEffect(ensureReportFont, []);
   const reportRef = useRef<HTMLDivElement>(null);
-  const groups = useMemo(
-    () => buildGroups(projects, statusMap, progressMap, lotProgressMap),
-    [projects, statusMap, progressMap, lotProgressMap]
+  const executive = viewer === 'executive';
+  const rows = useMemo(
+    () => buildRows(projects, statusMap, progressMap, tasksMap),
+    [projects, statusMap, progressMap, tasksMap]
   );
-  const dateLabel = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const [y, m, d] = appToday().split('-').map(Number);
+  const updated = `${m}/${d}/${y}`;
 
-  const total = projects.length;
-  const count = (key: StatusKey): number => projects.filter(p => (statusMap[p.Title] ?? 'ontime') === key).length;
-  const BADGES = [
-    { label: 'ON TRACK',  count: count('ontime'),    color: COLOR.ontime },
-    { label: 'OFF TRACK', count: count('stalled'),   color: COLOR.stalled },
-    { label: 'AT RISK',   count: count('delayed'),   color: COLOR.delayed },
-    { label: 'COMPLETED', count: count('completed'), color: COLOR.completed },
-  ];
+  // Print the report itself (CSS modules of the WO ledgers stay applied); one page per slide.
+  const handleDownloadPdf = useCallback((): void => {
+    const el = reportRef.current;
+    if (!el) return;
+    const CLONE_ID = 'wo-summary-print-clone';
+    const STYLE_ID = 'wo-summary-print-style';
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.id = CLONE_ID;
+    clone.querySelectorAll<HTMLElement>('[data-no-print]').forEach(n => n.remove());
+    document.body.appendChild(clone);
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = `
+      @media print {
+        @page { size: landscape; margin: 10mm; }
+        body { margin: 0 !important; padding: 0 !important; }
+        body > *:not(#${CLONE_ID}) { display: none !important; }
+        #${CLONE_ID} { position: static !important; width: 100% !important; background: #fff !important; }
+        #${CLONE_ID} [data-page-gap] { display: none !important; }
+      }
+    `;
+    document.head.appendChild(style);
+    const title = document.title;
+    document.title = `${executive ? 'Executive' : 'Operations'} Summary — ${updated}`;
+    window.print();
+    document.title = title;
+    document.head.removeChild(style);
+    document.body.removeChild(clone);
+  }, [executive, updated]);
 
-  /** The report markup uses inline styles only, so the PDF prints exactly what is on screen. */
-  const handleDownloadPdf = (): void => {
-    const win = window.open('', '_blank');
-    if (!win) { alert('Please allow pop-ups for this site to download the PDF.'); return; }
-    win.document.open();
-    win.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8">
-      <title>Production Purchase Order Schedule — ${dateLabel}</title>
-      <style>*{box-sizing:border-box}body{font-family:'Segoe UI',Arial,sans-serif;margin:0;padding:20px 24px;}
-      @page{size:landscape;margin:12mm}@media print{body{padding:0}}</style>
-      </head><body>${reportRef.current?.innerHTML ?? ''}</body></html>`);
-    win.document.close();
-    window.setTimeout(() => {
-      try { win.focus(); win.print(); } catch { /* browser may block */ }
-    }, 350);
-  };
+  const pageStyle = (last: boolean): React.CSSProperties => ({ ...S.page, pageBreakAfter: last ? 'auto' : 'always' });
+  const gap = <div style={S.pageGap} data-page-gap />;
 
   return (
     <div style={S.overlay} onClick={onClose}>
-      <div style={S.modal} onClick={e => e.stopPropagation()}>
-        <div ref={reportRef}>
+      <div style={S.modal} onClick={e => e.stopPropagation()} role="dialog" aria-label="Summary report">
+        <div style={S.cardHeader}>
+          <span style={S.cardTitle}>{executive ? 'Executive' : 'Operations'} Summary</span>
+          <button type="button" style={S.btnPdf} onClick={handleDownloadPdf}>⬇ PDF</button>
+          <button type="button" style={S.btnClose} onClick={onClose}>Close</button>
+        </div>
+        <div style={S.cardBody}>
+        <div ref={reportRef} style={S.report}>
 
-          {/* ── Header ──────────────────────────────────────────────────── */}
-          <h2 style={S.title}>Production Purchase Order Schedule</h2>
-          <p style={S.subtitle}>Execution Readout</p>
-          <p style={S.dateLabel}>Updated: {dateLabel}</p>
-          <hr style={S.divider} />
+          {/* ── Page 1: summary ─────────────────────────────────────────── */}
+          <div style={pageStyle(false)}>
+            {executive ? (
+              <PageHeader title="Production Purchase & Work Order Summary" subtitle="Executive Summary Readout" updated={updated} />
+            ) : (
+              <PageHeader title="Work Order Summary" subtitle="Operations Summary Readout" updated={updated} />
+            )}
+            {!executive && <IndicatorBand rows={rows} />}
+            {rows.length === 0
+              ? <div style={S.empty}>No open work orders.</div>
+              : <SummaryTable rows={rows} executive={executive} />}
+          </div>
+          {gap}
 
-          {/* ── Indicators ──────────────────────────────────────────────── */}
-          <div style={S.badgesRow}>
-            {BADGES.map((b, i) => (
-              <div key={b.label} style={S.badge(i === BADGES.length - 1)}>
-                <span style={{ width: 12, height: 12, borderRadius: '50%', background: b.color, display: 'inline-block' }} />
-                <div>
-                  <div style={{ fontSize: 28, fontWeight: 800, color: b.color, lineHeight: 1 }}>{b.count}</div>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: '#334155', letterSpacing: '.06em' }}>{b.label}</div>
-                  <div style={{ fontSize: 9, color: '#94A3B8' }}>{b.count}/{total}</div>
-                </div>
-              </div>
-            ))}
+          {/* ── Page 2: Production Purchase Order Schedule ──────────────── */}
+          <div style={pageStyle(rows.length === 0)}>
+            <PageHeader title="Production Purchase Order Schedule" subtitle="Execution Readout" />
+            {!executive && <IndicatorBand rows={rows} />}
+            {rows.length > 0 && <ScheduleTable rows={rows} plain={executive} />}
           </div>
 
-          {/* ── One block per PO: PO card | WO rows (WO card + Target Schedule) ── */}
-          {groups.map(g => (
-            <div key={g.po} style={S.poBlock}>
-              <div style={{ ...S.card, width: 210 }}>
-                <span style={S.cardTitle}>{g.po === '—' ? 'No PO' : `PO #${g.po}`}</span>
-                <Field label="Customer" value={g.customer || '—'} />
-                <Field label="Internal ED2 #" value={g.internalPo} />
-                <Field label="% Completed" value={pctText(g.pct)} color="#185FA5" />
-                <Field label="# WOs" value={g.wos.length} />
-                <Field label="Min End Date" value={fmt(g.range.min)} />
-                <Field label="Max End Date" value={fmt(g.range.max)} />
-              </div>
-
-              <div style={S.woList}>
-                {g.wos.map(w => {
-                  const statusColor = COLOR[w.statusKey] ?? COLOR.ontime;
-                  return (
-                    <div key={w.project.Title} style={S.woRowFrame}>
-                      <div style={{ ...S.card, ...S.woCardFill, width: 220 }}>
-                        <span style={S.cardTitle}>WO {w.project.ProjectNumber ?? '—'}</span>
-                        <Field label="Part Number" value={w.project.PartNumber ?? '—'} />
-                        <Field label="Qty" value={w.project.Units ?? '—'} />
-                        <Field label="Status" value={LABEL[w.statusKey] ?? 'ON TRACK'} color={statusColor} />
-                        <Field label="% Complete" value={pctText(w.pct)} color="#185FA5" />
-                        <Field label="Min End Date" value={fmt(w.range.min)} />
-                        <Field
-                          label="Max End Date"
-                          value={fmt(w.range.max)}
-                          color={w.schedule.some(e => e.late) ? LATE : undefined}
-                        />
-                      </div>
-                      <div style={S.scheduleWrap}>
-                        <TargetSchedule schedule={w.schedule} />
-                      </div>
+          {/* ── Pages 3+: one WO ledger per WO ──────────────────────────── */}
+          {rows.map((r, i) => {
+            const ledgerTasks = r.tasks ?? [];
+            const gates = GroupByGate(executive ? filterTasksForViewer(ledgerTasks, 'executive') : ledgerTasks);
+            return (
+              <React.Fragment key={r.project.Title}>
+                {gap}
+                <div style={{ ...pageStyle(i === rows.length - 1), padding: 0 }}>
+                  {r.tasks ? (
+                    <WOReportView
+                      tasks={ledgerTasks}
+                      gates={gates}
+                      activeGate={undefined}
+                      onGateClick={noop}
+                      project={r.project}
+                      projectTitle={r.project.Title}
+                      statusKey={r.statusKey}
+                      plain={executive}
+                    />
+                  ) : (
+                    <div style={S.page}>
+                      <PageHeader title={`Work Order: ${r.wo}`} subtitle="Individual Purchase & Work Order Detail Ledgers" />
+                      <div style={S.empty} data-no-print>The plan of this WO is not loaded — show it in the Work Orders list and open Summary again.</div>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+                  )}
+                </div>
+              </React.Fragment>
+            );
+          })}
         </div>
-
-        {/* ── Actions ─────────────────────────────────────────────────────── */}
-        <div style={S.actions}>
-          <button type="button" style={S.btnPdf} onClick={handleDownloadPdf}>⬇ Download PDF</button>
-          <button type="button" style={S.btnClose} onClick={onClose}>Close</button>
         </div>
       </div>
     </div>

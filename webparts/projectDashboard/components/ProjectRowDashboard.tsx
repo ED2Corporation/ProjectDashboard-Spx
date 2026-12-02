@@ -24,7 +24,6 @@ import ProjectCatalogEditor from "./ProjectCatalogEditor";
 import ValidatePanel from "./ValidatePanel";
 import { checkTaskSave, confirmSaveWarnings, ITaskSaveChange, lotIssues, OpFix, validateProject } from "../utils/OperationalChecks";
 import { buildFixPayloads } from "../utils/OperationalFixes";
-import { buildLotProgress, ILotProgress } from "../utils/LotSchedule";
 import styles from "./ProjectRowDashboard.module.scss";
 import { getTaskCompleteLockMessageFromJsonTable } from "../utils/TaskPersistencePayload";
 import { ViewerKey, filterTasksForViewer } from "../utils/viewerUtils";
@@ -42,7 +41,8 @@ export interface ProjectRowDashboardProps {
   /** Called once gate data is ready so the parent can compute aggregate counts */
   onStatusReady?: (projectId: string, statusKey: "ontime" | "stalled" | "delayed" | "completed" | "archived", overallPct: number) => void;
   /** Called when the LOT tasks of the plan are known — feeds the Summary report's Target Schedule */
-  onLotProgressReady?: (projectId: string, lots: ILotProgress[]) => void;
+  /** Plan tasks of this WO, for the Summary report ledgers */
+  onTasksReady?: (projectId: string, tasks: ITaskListItem[]) => void;
   /** Called after a catalog item is saved — use to reload the parent catalog list */
   onCatalogItemSaved?: () => void;
   /** App-level viewer selection — controls which tasks drive indicators and the task list. */
@@ -121,7 +121,7 @@ const SettingsIcon: React.FC = () => (
 // ─── Component ────────────────────────────────────────────────────────────────
 
 const ProjectRowDashboard: React.FC<ProjectRowDashboardProps> = ({
-  project, context, sp, catalogSp, onStatusReady, onLotProgressReady, onCatalogItemSaved,
+  project, context, sp, catalogSp, onStatusReady, onTasksReady, onCatalogItemSaved,
   viewer: viewerProp, onViewerChange,
   isMoveFirst, isMoveLast, isReordering, onMoveFirst, onMoveUp, onMoveDown, onMoveLast,
 }) => {
@@ -300,41 +300,36 @@ const ProjectRowDashboard: React.FC<ProjectRowDashboardProps> = ({
     Link:           { Url: resolvedProjectListUrl, Description: localProject.Title },
   }), [localProject, listName, repoName, resolvedProjectListUrl]);
 
+  // WO status for the current viewer (catalog indicators and WO report)
+  const statusKey = useMemo((): "ontime" | "stalled" | "delayed" | "completed" | "archived" => {
+    const s = localProject.Status?.toLowerCase();
+    if (s === "archived" || s === "closed") return "archived";
+    const tasksForStatus = viewer === 'executive' ? execTasks : tasks;
+    const overall = getDeepGateStatusFromTasks(tasksForStatus);
+    const allDone = viewer === 'executive'
+      ? (execTasks.length > 0 && execTasks.every(t => (t.Complete ?? 0) >= 100))
+      : gates.every(g => g.Complete >= 100);
+    if (overall === "red")                   return "delayed";
+    if (overall === "yellow")                return "stalled";
+    if (overall === "green" && allDone)      return "completed";
+    return "ontime";
+  }, [localProject.Status, viewer, execTasks, tasks, gates]);
+
   // Report project status to parent whenever viewer or task data changes
   useEffect(() => {
     if (!onStatusReady || gates.length === 0) return;
-    let key: "ontime" | "stalled" | "delayed" | "completed" | "archived" = "ontime";
-    const s = localProject.Status?.toLowerCase();
-    if (s === "archived" || s === "closed") {
-      key = "archived";
-    } else {
-      const tasksForStatus = viewer === 'executive' ? execTasks : tasks;
-      const overall = getDeepGateStatusFromTasks(tasksForStatus);
-      const allDone = viewer === 'executive'
-        ? (execTasks.length > 0 && execTasks.every(t => (t.Complete ?? 0) >= 100))
-        : gates.every(g => g.Complete >= 100);
-      if (overall === "red")                key = "delayed";
-      else if (overall === "yellow")        key = "stalled";
-      else if (overall === "green" && allDone) key = "completed";
-      else                                  key = "ontime";
-    }
+    const key = statusKey;
     const overallPct = GroupByProject(gates).Complete;
     const reportKey = `${viewer}:${key}:${overallPct}`;
     if (lastStatusReportRef.current === reportKey) return;
     lastStatusReportRef.current = reportKey;
     onStatusReady(localProject.Title, key, overallPct);
-  }, [gates, tasks, execTasks, viewer, localProject, onStatusReady]);
+  }, [gates, statusKey, viewer, localProject, onStatusReady]);
 
-  // Report the LOT tasks (finish / progress) to the catalog for the Summary report
-  const lastLotReportRef = useRef<string>('');
+  // Hand the plan tasks to the catalog for the Summary report
   useEffect(() => {
-    if (!onLotProgressReady || tasks.length === 0) return;
-    const lots = buildLotProgress(tasks);
-    const reportKey = JSON.stringify(lots);
-    if (lastLotReportRef.current === reportKey) return;
-    lastLotReportRef.current = reportKey;
-    onLotProgressReady(localProject.Title, lots);
-  }, [tasks, localProject.Title, onLotProgressReady]);
+    if (onTasksReady && tasks.length > 0) onTasksReady(localProject.Title, tasks);
+  }, [tasks, localProject.Title, onTasksReady]);
 
   // Sync executionStatus to ED2-Projects.ProjectDetails so PO-Inbounds can read it
   const lastWrittenExecutionStatus = useRef<string | null>(null);
@@ -807,6 +802,7 @@ const ProjectRowDashboard: React.FC<ProjectRowDashboardProps> = ({
               gates={gates}
               project={localProject}
               projectTitle={localProject.Title}
+              statusKey={statusKey}
               currentUser={context.pageContext.user.displayName || context.pageContext.user.email}
               activeGate={activeGate === 'all' || activeGate === null ? undefined : activeGate}
               onGateClick={(gate) => {
