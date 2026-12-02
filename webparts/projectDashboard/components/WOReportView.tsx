@@ -30,6 +30,8 @@ interface WOReportViewProps {
   statusKey?:    string;
   /** Executive copy: no status colors and no alerts */
   plain?:        boolean;
+  /** Report week (Monday, yyyy-mm-dd) chosen by the caller — e.g. the Summary week picker */
+  reportWeek?:   string;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -47,7 +49,7 @@ function parseLocalDate(ymd: string): Date {
 }
 
 // Snap any date string to the Monday of its ISO week (go back; Sunday → previous Mon)
-function snapToMonday(ymd: string): string {
+export function snapToMonday(ymd: string): string {
   const d = parseLocalDate(ymd);
   const dow = d.getDay();
   const diff = dow === 1 ? 0 : dow === 0 ? -6 : -(dow - 1);
@@ -58,7 +60,7 @@ function snapToMonday(ymd: string): string {
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-function fmtWeekRange(mondayYmd: string): string {
+export function fmtWeekRange(mondayYmd: string): string {
   const mon = parseLocalDate(mondayYmd);
   const fri = new Date(mon); fri.setDate(fri.getDate() + 4);
   if (mon.getMonth() === fri.getMonth()) {
@@ -87,7 +89,14 @@ function lotStatus(complete: number): { label: string; cls: string } {
 }
 
 // Default to Monday of the current running week (Sunday → previous Monday)
-function currentReportMonday(): string {
+// Monday of the previous week — the week a report usually covers
+export function previousReportMonday(): string {
+  const d = parseLocalDate(currentReportMonday());
+  d.setDate(d.getDate() - 7);
+  return localDateStr(d);
+}
+
+export function currentReportMonday(): string {
   const d = parseLocalDate(appToday());
   const dow = d.getDay();
   const diff = dow === 0 ? -6 : 1 - dow; // Sunday → back 6; else back to Monday
@@ -99,7 +108,7 @@ function currentReportMonday(): string {
 
 const WOReportView: React.FC<WOReportViewProps> = ({
   tasks, gates, activeGate, onGateClick, project, projectTitle, currentUser, onPrintReady,
-  onSaveNote, onUpdateNote, onDeleteNote, statusKey, plain = false,
+  onSaveNote, onUpdateNote, onDeleteNote, statusKey, plain = false, reportWeek,
 }) => {
   useEffect(ensureReportFont, []);
   const reportRef      = useRef<HTMLDivElement>(null);
@@ -107,7 +116,8 @@ const WOReportView: React.FC<WOReportViewProps> = ({
   const historyDateRef = useRef<HTMLInputElement>(null);
 
   // ── Report date (defaults to current/next Monday) ─────────────────────────
-  const [reportDate, setReportDate] = useState(currentReportMonday);
+  const [ownReportDate, setReportDate] = useState(currentReportMonday);
+  const reportDate = reportWeek ?? ownReportDate;
 
   // ── Notes state ───────────────────────────────────────────────────────────
   const [localReportNotes, setLocalReportNotes] = useState<IReportNote[]>(() => {
@@ -293,7 +303,7 @@ const WOReportView: React.FC<WOReportViewProps> = ({
       // PO row Description (PO-Inbounds): lots[].description, or a WO-level key
       const pd = JSON.parse(project?.ProjectDetails ?? '{}') as Record<string, unknown>;
       const lots = Array.isArray(pd.lots) ? (pd.lots as Array<Record<string, unknown>>) : [];
-      const fromLot = lots.map(l => l.description).find(v => typeof v === 'string' && v.trim());
+      const fromLot = lots.map(l => l.description ?? l.Description).find(v => typeof v === 'string' && v.trim());
       return String(fromLot ?? pd.Description ?? pd.description ?? pd.PartDescription ?? pd.partDescription ?? '');
     } catch { return ''; }
   }, [project?.ProjectDetails]);

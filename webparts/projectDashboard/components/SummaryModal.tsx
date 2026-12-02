@@ -1,13 +1,13 @@
 import * as React from 'react';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IProjectCatalogItem } from '../../../models/IProjectService';
 import { ITaskListItem } from '../../../models';
 import { buildLotProgress, buildLotSchedule, fmtScheduleDate, ILotScheduleEntry, woScheduleDates } from '../utils/LotSchedule';
 import { ensureReportFont, REPORT_FONT, REPORT_LATE, WO_STATUS_COLOR, WO_STATUS_LABEL, WoStatusKey } from '../utils/ReportStyle';
 import { appToday } from '../utils/DateUtils';
 import { GroupByGate } from '../utils/GroupByGate';
-import { filterTasksForViewer, ViewerKey } from '../utils/viewerUtils';
-import WOReportView from './WOReportView';
+import { ViewerKey } from '../utils/viewerUtils';
+import WOReportView, { fmtWeekRange, previousReportMonday, snapToMonday } from './WOReportView';
 
 // Summary report (replica of the approved PPT slides), one version per viewer:
 //  executive  — discreet: no indicators, colors or alerts (may be shared with suppliers)
@@ -73,12 +73,13 @@ const S = {
   overlay: {
     position: 'fixed' as const, inset: 0, zIndex: 9500,
     background: 'rgba(15,23,42,0.55)', backdropFilter: 'blur(2px)',
-    display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3vh 3vw',
+    // Anchored to the bottom so the SharePoint suite bar (top) never covers the header
+    display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: '0 3vw 2vh',
   },
   // Card sized to the screen: fixed header with the actions, scrollable report body
   modal: {
     background: '#fff', borderRadius: 10, boxShadow: '0 12px 48px rgba(0,0,0,.22)',
-    width: '94vw', maxWidth: 1400, height: '94vh', display: 'flex', flexDirection: 'column', overflow: 'hidden',
+    width: '94vw', maxWidth: 1400, height: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden',
     fontFamily: "'Segoe UI', Arial, sans-serif",
   } as React.CSSProperties,
   cardHeader: {
@@ -86,6 +87,8 @@ const S = {
     borderBottom: '1px solid #E2E8F0', background: '#F8FAFC', flexShrink: 0,
   } as React.CSSProperties,
   cardTitle: { flex: 1, fontSize: 14, fontWeight: 600, color: '#1E293B' },
+  weekLabel: { fontSize: 12, color: '#475569', whiteSpace: 'nowrap' as const },
+  weekInput: { fontSize: 12, padding: '5px 8px', border: '1px solid #CBD5E1', borderRadius: 6, color: '#1E293B', background: '#fff' },
   cardBody: { flex: 1, minHeight: 0, overflowY: 'auto' as const, padding: '16px 20px' },
   report: { fontFamily: REPORT_FONT, color: TEXT } as React.CSSProperties,
   page: { padding: '12px 28px 28px', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } as React.CSSProperties,
@@ -102,7 +105,7 @@ const S = {
   dot: (color: string): React.CSSProperties => ({ width: 14, height: 14, borderRadius: '50%', background: color, display: 'inline-block' }),
   bandNum: (color: string): React.CSSProperties => ({ fontSize: 34, fontWeight: 700, color, lineHeight: 1 }),
   bandLabel: { fontSize: 17, fontWeight: 700, color: TEXT, textTransform: 'uppercase' as const },
-  tableWrap: { display: 'flex', justifyContent: 'center', marginTop: 32 },
+  tableWrap: { display: 'flex', justifyContent: 'flex-start', marginTop: 32, paddingLeft: 12 },
   table: { borderCollapse: 'collapse' as const, fontSize: 16, color: TEXT },
   th: { background: '#E7EAF6', fontWeight: 700, padding: '12px 14px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, borderRight: '2px solid #fff' },
   td: { padding: '12px 14px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, borderRight: '2px solid #fff' },
@@ -243,6 +246,8 @@ const noop = (): void => undefined;
 const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progressMap, tasksMap = {}, viewer, onClose }) => {
   useEffect(ensureReportFont, []);
   const reportRef = useRef<HTMLDivElement>(null);
+  // Week of the report (Monday): drives the notes of each WO ledger; defaults to the previous week
+  const [reportWeek, setReportWeek] = useState(previousReportMonday);
   const executive = viewer === 'executive';
   const rows = useMemo(
     () => buildRows(projects, statusMap, progressMap, tasksMap),
@@ -289,6 +294,15 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
       <div style={S.modal} onClick={e => e.stopPropagation()} role="dialog" aria-label="Summary report">
         <div style={S.cardHeader}>
           <span style={S.cardTitle}>{executive ? 'Executive' : 'Operations'} Summary</span>
+          <span style={S.weekLabel}>Week {fmtWeekRange(reportWeek)}</span>
+          <input
+            type="date"
+            style={S.weekInput}
+            value={reportWeek}
+            onChange={e => { if (e.target.value) setReportWeek(snapToMonday(e.target.value)); }}
+            title="Week of the report: the WO notes of that week are shown"
+            aria-label="Report week"
+          />
           <button type="button" style={S.btnPdf} onClick={handleDownloadPdf}>⬇ PDF</button>
           <button type="button" style={S.btnClose} onClick={onClose}>Close</button>
         </div>
@@ -319,7 +333,8 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
           {/* ── Pages 3+: one WO ledger per WO ──────────────────────────── */}
           {rows.map((r, i) => {
             const ledgerTasks = r.tasks ?? [];
-            const gates = GroupByGate(executive ? filterTasksForViewer(ledgerTasks, 'executive') : ledgerTasks);
+            // Every production phase, with or without progress (same as the WO report)
+            const gates = GroupByGate(ledgerTasks);
             return (
               <React.Fragment key={r.project.Title}>
                 {gap}
@@ -333,6 +348,7 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
                       project={r.project}
                       projectTitle={r.project.Title}
                       statusKey={r.statusKey}
+                      reportWeek={reportWeek}
                       plain={executive}
                     />
                   ) : (
