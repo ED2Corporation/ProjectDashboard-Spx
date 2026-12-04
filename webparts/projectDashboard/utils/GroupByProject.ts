@@ -1,4 +1,5 @@
 import { IGateListItem } from "../../../models";
+import { startedPercent } from "./StartedPercent";
 
 // Groups gates into a single project-level summary (average completion, max delay, date range)
 export function GroupByProject(gates: IGateListItem[]): IGateListItem {
@@ -47,7 +48,7 @@ export function GroupByProject(gates: IGateListItem[]): IGateListItem {
  const summary: IGateListItem = {
     Id: "0",
     Gate: "Project",
-    Complete: count > 0 ? Math.trunc(complete / count) : 0,
+    Complete: count > 0 ? Math.trunc(startedPercent(complete / count)) : 0,
     Delay: Math.trunc(delay),
     Count: count,
     Effort: Math.trunc(effort),

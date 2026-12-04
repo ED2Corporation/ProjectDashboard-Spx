@@ -22,6 +22,20 @@ export interface IRelease {
 
 export const RELEASES: IRelease[] = [
   {
+    version: '1.1.1.7',
+    date: '2026-12-04',
+    items: [
+      { area: 'Header', text: 'The Summary button is now Report, and the Executive / Operations selector is now the Details toggle: off (default) = Executive, on = Operations, with the same rules as before.' },
+      { area: 'Report', text: 'Executive (Details off): Production Purchase & Work Order Summary and Production Purchase Order Schedule only, without indicators or colors, so it can be shared.' },
+      { area: 'Report', text: 'Operations (Details on): Work Order Summary with the Delivered / On Track / Off Track / At-Risk indicators and the WO Status in color, the Production Purchase Order Schedule with late projections in red, and one page per WO with its WO report. A week picker (default: previous week) chooses the notes shown.' },
+      { area: 'Report', text: 'Target Schedule: one column per lot with its projected date and units; the table fits the page width and the PDF prints one landscape page per slide. The report opens in a card sized to the screen, with Week, PDF and Close in its header.' },
+      { area: 'Report', text: 'Need Date = ETA of the last lot (PO table); Projected Date = Finish of the last LOT task. Completed is now shown as Delivered.' },
+      { area: 'WO Report', text: 'Same look as the approved slide: title "Work Order: <WO>", banner "WO-<WO> | LOT SCHEDULE" and Part Number, Description (from the PO row, sent by PO-Inbounds), Quantity, Status, Need by Date and Projected Date. Columns 40 / 60 to give more room to notes and the LOT Schedule; lots not started read "Not Started".' },
+      { area: 'Progress', text: 'Any real progress shows as at least 1%: a task whose subtasks or batches have started no longer stays at 0%, and its phase shows In Progress. Tasks already saved at 0% update the next time they are saved.' },
+      { area: 'App', text: 'The web part shows as WO-Dashboard in the web part picker.' },
+    ],
+  },
+  {
     version: '1.1.1.4',
     date: '2026-11-30',
     items: [

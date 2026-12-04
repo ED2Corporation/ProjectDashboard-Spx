@@ -1,6 +1,7 @@
 import { ITaskListItem, IGateListItem } from "../../../models";
 import { GetDelay } from "./GetDelay";
 import { compareWbs } from "./ParseWBS";
+import { startedPercent } from "./StartedPercent";
 
 // Extract the leading WBS numeric token from a gate name, e.g. "Gate 2.1" → "2.1"
 function gateWbsKey(gate: string): string {
@@ -69,7 +70,7 @@ export function GroupByGate(tasks: ITaskListItem[]): IGateListItem[] {
     .sort((a, b) => compareWbs(gateWbsKey(a.Gate), gateWbsKey(b.Gate)))
     .map((group) => ({
       Gate: group.Gate,
-      Complete: group.Count > 0 ? group.Complete / group.Count : 0,
+      Complete: group.Count > 0 ? startedPercent(group.Complete / group.Count) : 0,
       Count: group.Count,
       Delay: group.Delay,
       Id: group.Id,

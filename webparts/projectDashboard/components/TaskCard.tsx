@@ -10,6 +10,7 @@ import SubprocessCard from "./SubprocessCard";
 import TaskStepsTable from "./TaskStepsTable";
 import DateConsistencyCard from "./DateConsistencyCard";
 import { checkParentSpan, shiftChildrenWithParent, shiftSpan, workingDaysBetween, IDateSpan } from "../utils/TaskDateConsistency";
+import { startedPercent } from "../utils/StartedPercent";
 import { useQueuedTaskSave } from "../hooks/useQueuedTaskSave";
 import { buildTaskPersistencePayload, ITaskJsonTableSizeStatus, ITaskPersistencePayload } from "../utils/TaskPersistencePayload";
 import { checkTaskSave, confirmSaveWarnings, isSaveCancelled, SaveCancelledError } from "../utils/OperationalChecks";
@@ -237,13 +238,14 @@ const aggregateWeightedComplete = (entries: Array<{ complete: number; weight: nu
   if (normalized.every(e => e.complete >= 100)) return 100;
 
   const totalWeight = normalized.reduce((sum, entry) => sum + entry.weight, 0);
+  // Rounded down, but any progress reads at least 1% (short subtasks done next to long ones at 0%)
   if (totalWeight <= 0) {
     const average = normalized.reduce((sum, entry) => sum + entry.complete, 0) / normalized.length;
-    return clampPercentValue(average);
+    return clampPercentValue(startedPercent(average));
   }
 
   const weighted = normalized.reduce((sum, entry) => sum + (entry.complete * entry.weight), 0) / totalWeight;
-  return clampPercentValue(weighted);
+  return clampPercentValue(startedPercent(weighted));
 };
 
 const aggregateSubprocessCompleteValue = (subprocessValue: ITaskSubprocessData): number =>

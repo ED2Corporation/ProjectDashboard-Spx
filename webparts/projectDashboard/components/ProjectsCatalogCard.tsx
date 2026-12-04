@@ -309,26 +309,23 @@ const ProjectsCatalogCard: React.FC<IProjectsCatalogCardProps> = ({ sp, catalogS
             title={viewer === 'executive' ? 'Executive summary of the open work orders (PDF)' : 'Operations summary of the open work orders (PDF)'}
             style={{ fontSize: 11, padding: '3px 14px', border: '1px solid #B8D4F0', borderRadius: 6,
               background: '#F4F8FC', color: '#185FA5', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
-            Summary
+            Report
           </button>
-          <div role="group" aria-label="Viewer"
-            onClick={e => e.stopPropagation()}
-            style={{ display: 'inline-flex', border: '1px solid #B8D4F0', borderRadius: 6, overflow: 'hidden', background: '#F4F8FC', flexShrink: 0 }}>
-            {(['executive', 'operations'] as ViewerKey[]).map(v => {
-              const active = v === viewer;
-              return (
-                <button key={v} type="button" aria-pressed={active}
-                  onClick={() => setViewer(v)}
-                  title={v === 'executive' ? 'Tasks marked for Executive View only' : 'All plan tasks'}
-                  style={{ fontSize: 11, padding: '3px 12px', border: 'none', cursor: active ? 'default' : 'pointer',
-                    fontWeight: active ? 700 : 500,
-                    background: active ? '#185FA5' : 'transparent',
-                    color: active ? '#FFFFFF' : '#185FA5' }}>
-                  {v === 'executive' ? 'Executive' : 'Operations'}
-                </button>
-              );
-            })}
-          </div>
+          {/* Details off = Executive (tasks marked for Executive View); on = Operations (all plan tasks) */}
+          {(() => {
+            const details = viewer === 'operations';
+            return (
+              <button type="button" aria-pressed={details}
+                onClick={e => { e.stopPropagation(); setViewer(details ? 'executive' : 'operations'); }}
+                title={details ? 'Details on: all plan tasks (Operations)' : 'Details off: tasks marked for Executive View only'}
+                style={{ fontSize: 11, padding: '3px 14px', border: '1px solid #B8D4F0', borderRadius: 6, cursor: 'pointer', flexShrink: 0,
+                  fontWeight: details ? 700 : 600,
+                  background: details ? '#185FA5' : '#F4F8FC',
+                  color: details ? '#FFFFFF' : '#185FA5' }}>
+                Details
+              </button>
+            );
+          })()}
           {solutionVersion && (
             <span className={styles.solutionVersion} title="Solution version">
               v{solutionVersion}

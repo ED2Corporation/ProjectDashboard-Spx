@@ -105,11 +105,10 @@ const S = {
   dot: (color: string): React.CSSProperties => ({ width: 14, height: 14, borderRadius: '50%', background: color, display: 'inline-block' }),
   bandNum: (color: string): React.CSSProperties => ({ fontSize: 34, fontWeight: 700, color, lineHeight: 1 }),
   bandLabel: { fontSize: 17, fontWeight: 700, color: TEXT, textTransform: 'uppercase' as const },
-  tableWrap: { display: 'flex', justifyContent: 'flex-start', marginTop: 32, paddingLeft: 12 },
+  tableWrap: { display: 'flex', justifyContent: 'flex-start', marginTop: 32, paddingLeft: 12, boxSizing: 'border-box' as const, width: '100%' },
   table: { borderCollapse: 'collapse' as const, fontSize: 16, color: TEXT },
   th: { background: '#E7EAF6', fontWeight: 700, padding: '12px 14px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, borderRight: '2px solid #fff' },
   td: { padding: '12px 14px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, borderRight: '2px solid #fff' },
-  tdTight: { padding: '6px 12px', textAlign: 'center' as const, whiteSpace: 'nowrap' as const, borderRight: '2px solid #fff', minWidth: 74 },
   rowBg: (i: number): React.CSSProperties => ({ background: i % 2 ? '#F3F6FB' : '#fff' }),
   empty: { color: '#94A3B8', fontSize: 14, padding: '24px 0', textAlign: 'center' as const },
   btnPdf: { padding: '7px 18px', borderRadius: 6, border: '1px solid #185FA5', background: '#185FA5', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' },
@@ -156,84 +155,102 @@ const StatusText: React.FC<{ statusKey: WoStatusKey; plain: boolean }> = ({ stat
   <span style={plain ? undefined : { color: WO_STATUS_COLOR[statusKey] }}>{WO_STATUS_LABEL[statusKey] ?? 'ON TRACK'}</span>
 );
 
-/** Page 1 — Executive: PO / Customer columns, no status. Operations: WO Status in color. */
-const SummaryTable: React.FC<{ rows: IWoRow[]; executive: boolean }> = ({ rows, executive }) => (
-  <div style={S.tableWrap}>
-    <table style={S.table}>
-      <thead>
-        <tr>
-          {executive && <th style={S.th}>PO Number</th>}
-          {executive && <th style={S.th}>Customer</th>}
-          <th style={S.th}>WO</th>
-          <th style={{ ...S.th, minWidth: 150 }}>Part Number</th>
-          <th style={S.th}>Qty</th>
-          {!executive && <th style={S.th}>WO Status</th>}
-          <th style={{ ...S.th, minWidth: 90 }}>Overall</th>
-          <th style={S.th}>Need Date</th>
-          <th style={S.th}>Projected Date</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={r.project.Title} style={S.rowBg(i)}>
-            {executive && <td style={S.td}>{r.po || '—'}</td>}
-            {executive && <td style={S.td}>{r.project.Customer || '—'}</td>}
-            <td style={S.td}>{r.wo}</td>
-            <td style={S.td}>{r.project.PartNumber || '—'}</td>
-            <td style={S.td}>{r.project.Units ?? '—'}</td>
-            {!executive && <td style={S.td}><StatusText statusKey={r.statusKey} plain={false} /></td>}
-            <td style={S.td}>{pctText(r.pct)}</td>
-            <td style={S.td}>{fmt(r.need)}</td>
-            <td style={S.td}>{fmt(r.projected)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
-);
-
-/** Page 2 — one column per lot: projected date over its quantity. */
-const ScheduleTable: React.FC<{ rows: IWoRow[]; plain: boolean }> = ({ rows, plain }) => {
-  const lotCols = Math.max(1, ...rows.map(r => r.schedule.length));
-  const cols = Array.from({ length: lotCols }, (_, i) => i);
+/** Page 1 — Executive: PO / Customer columns, no status. Operations: WO Status in color.
+ *  Never wider than the page: long texts wrap instead of being cut. */
+const SummaryTable: React.FC<{ rows: IWoRow[]; executive: boolean }> = ({ rows, executive }) => {
+  const td = { ...S.td, whiteSpace: 'normal' as const };
   return (
-    <div style={{ ...S.tableWrap, marginTop: 20 }}>
-      <table style={{ ...S.table, fontSize: 15 }}>
+    <div style={S.tableWrap}>
+      <table style={{ ...S.table, maxWidth: '100%' }}>
         <thead>
           <tr>
-            <th style={S.th}>PO</th>
-            <th style={S.th}>PN</th>
-            <th style={S.th}>QTY</th>
-            <th style={{ ...S.th, minWidth: 110 }}>Status</th>
-            <th style={S.th} colSpan={lotCols}>Target Schedule</th>
+            {executive && <th style={S.th}>PO Number</th>}
+            {executive && <th style={S.th}>Customer</th>}
+            <th style={S.th}>WO</th>
+            <th style={{ ...S.th, minWidth: 150 }}>Part Number</th>
+            <th style={S.th}>Qty</th>
+            {!executive && <th style={S.th}>WO Status</th>}
+            <th style={{ ...S.th, minWidth: 90 }}>Overall</th>
+            <th style={S.th}>Need Date</th>
+            <th style={S.th}>Projected Date</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <React.Fragment key={r.project.Title}>
-              <tr style={S.rowBg(i)}>
-                <td style={S.tdTight}>{r.po || '—'}</td>
-                <td style={S.tdTight}>{r.project.PartNumber || '—'}</td>
-                <td style={S.tdTight}>{r.project.Units ?? '—'}</td>
-                <td style={S.tdTight}><StatusText statusKey={r.statusKey} plain={plain} /></td>
-                {cols.map(c => {
-                  const e = r.schedule[c];
-                  const late = !plain && !!e?.late;
-                  return (
-                    <td key={c} style={{ ...S.tdTight, ...(late ? { color: REPORT_LATE } : {}) }}
-                      title={late ? 'Projected after the PO delivery date' : undefined}>
-                      {e ? fmt(e.projected || e.eta) : ''}
-                    </td>
-                  );
-                })}
-              </tr>
-              <tr style={S.rowBg(i)}>
-                <td style={S.tdTight} /><td style={S.tdTight} /><td style={S.tdTight} /><td style={S.tdTight} />
-                {cols.map(c => <td key={c} style={S.tdTight}>{r.schedule[c] ? r.schedule[c].units : ''}</td>)}
-              </tr>
-            </React.Fragment>
+            <tr key={r.project.Title} style={{ ...S.rowBg(i), pageBreakInside: 'avoid' }}>
+              {executive && <td style={td}>{r.po || '—'}</td>}
+              {executive && <td style={td}>{r.project.Customer || '—'}</td>}
+              <td style={td}>{r.wo}</td>
+              <td style={td}>{r.project.PartNumber || '—'}</td>
+              <td style={td}>{r.project.Units ?? '—'}</td>
+              {!executive && <td style={td}><StatusText statusKey={r.statusKey} plain={false} /></td>}
+              <td style={td}>{pctText(r.pct)}</td>
+              <td style={td}>{fmt(r.need)}</td>
+              <td style={td}>{fmt(r.projected)}</td>
+            </tr>
           ))}
         </tbody>
+      </table>
+    </div>
+  );
+};
+
+/** Page 2 — one column per lot: projected date over its quantity.
+ *  Fills the page width: PO / PN / QTY / Status keep a fixed width and the lot columns share the rest;
+ *  the text gets smaller as the number of lots grows, so the table never leaves the page. */
+const ScheduleTable: React.FC<{ rows: IWoRow[]; plain: boolean }> = ({ rows, plain }) => {
+  const lotCols = Math.max(1, ...rows.map(r => r.schedule.length));
+  const cols = Array.from({ length: lotCols }, (_, i) => i);
+  const fontSize = lotCols <= 6 ? 15 : lotCols <= 9 ? 13 : lotCols <= 12 ? 12 : 10;
+  const cell: React.CSSProperties = {
+    padding: lotCols <= 9 ? '6px 6px' : '5px 3px', textAlign: 'center', borderRight: '2px solid #fff',
+    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+  };
+  const th: React.CSSProperties = { ...S.th, padding: '10px 6px', overflow: 'hidden', textOverflow: 'ellipsis' };
+  return (
+    <div style={{ ...S.tableWrap, marginTop: 20 }}>
+      <table style={{ ...S.table, fontSize, width: '100%', tableLayout: 'fixed' }}>
+        <colgroup>
+          <col style={{ width: 96 }} />
+          <col style={{ width: 120 }} />
+          <col style={{ width: 52 }} />
+          <col style={{ width: 84 }} />
+          {cols.map(c => <col key={c} />)}
+        </colgroup>
+        <thead>
+          <tr>
+            <th style={th}>PO</th>
+            <th style={th}>PN</th>
+            <th style={th}>QTY</th>
+            <th style={th}>Status</th>
+            <th style={th} colSpan={lotCols}>Target Schedule</th>
+          </tr>
+        </thead>
+        {rows.map((r, i) => (
+          // One tbody per WO so its two rows (date / qty) never split across PDF pages
+          <tbody key={r.project.Title} style={{ ...S.rowBg(i), pageBreakInside: 'avoid' }}>
+            <tr>
+              <td style={cell} title={r.po}>{r.po || '—'}</td>
+              <td style={cell} title={r.project.PartNumber}>{r.project.PartNumber || '—'}</td>
+              <td style={cell}>{r.project.Units ?? '—'}</td>
+              <td style={{ ...cell, whiteSpace: 'normal' }}><StatusText statusKey={r.statusKey} plain={plain} /></td>
+              {cols.map(c => {
+                const e = r.schedule[c];
+                const late = !plain && !!e?.late;
+                return (
+                  <td key={c} style={{ ...cell, ...(late ? { color: REPORT_LATE } : {}) }}
+                    title={late ? 'Projected after the PO delivery date' : undefined}>
+                    {e ? fmt(e.projected || e.eta) : ''}
+                  </td>
+                );
+              })}
+            </tr>
+            <tr>
+              <td style={cell} /><td style={cell} /><td style={cell} /><td style={cell} />
+              {cols.map(c => <td key={c} style={cell}>{r.schedule[c] ? r.schedule[c].units : ''}</td>)}
+            </tr>
+          </tbody>
+        ))}
       </table>
     </div>
   );
@@ -294,15 +311,20 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
       <div style={S.modal} onClick={e => e.stopPropagation()} role="dialog" aria-label="Summary report">
         <div style={S.cardHeader}>
           <span style={S.cardTitle}>{executive ? 'Executive' : 'Operations'} Summary</span>
-          <span style={S.weekLabel}>Week {fmtWeekRange(reportWeek)}</span>
-          <input
-            type="date"
-            style={S.weekInput}
-            value={reportWeek}
-            onChange={e => { if (e.target.value) setReportWeek(snapToMonday(e.target.value)); }}
-            title="Week of the report: the WO notes of that week are shown"
-            aria-label="Report week"
-          />
+          {/* The week drives the WO notes, shown only in the Operations ledgers */}
+          {!executive && (
+            <>
+              <span style={S.weekLabel}>Week {fmtWeekRange(reportWeek)}</span>
+              <input
+                type="date"
+                style={S.weekInput}
+                value={reportWeek}
+                onChange={e => { if (e.target.value) setReportWeek(snapToMonday(e.target.value)); }}
+                title="Week of the report: the WO notes of that week are shown"
+                aria-label="Report week"
+              />
+            </>
+          )}
           <button type="button" style={S.btnPdf} onClick={handleDownloadPdf}>⬇ PDF</button>
           <button type="button" style={S.btnClose} onClick={onClose}>Close</button>
         </div>
@@ -324,14 +346,14 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
           {gap}
 
           {/* ── Page 2: Production Purchase Order Schedule ──────────────── */}
-          <div style={pageStyle(rows.length === 0)}>
+          <div style={pageStyle(executive || rows.length === 0)}>
             <PageHeader title="Production Purchase Order Schedule" subtitle="Execution Readout" />
             {!executive && <IndicatorBand rows={rows} />}
             {rows.length > 0 && <ScheduleTable rows={rows} plain={executive} />}
           </div>
 
-          {/* ── Pages 3+: one WO ledger per WO ──────────────────────────── */}
-          {rows.map((r, i) => {
+          {/* ── Pages 3+ (Operations only): one WO ledger per WO ───────── */}
+          {!executive && rows.map((r, i) => {
             const ledgerTasks = r.tasks ?? [];
             // Every production phase, with or without progress (same as the WO report)
             const gates = GroupByGate(ledgerTasks);

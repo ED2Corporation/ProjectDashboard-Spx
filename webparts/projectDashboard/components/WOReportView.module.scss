@@ -161,7 +161,7 @@ $r-late:       #C00000;
 
 .row1 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 2fr 3fr; // 40 / 60: more room for notes and the LOT Schedule
   gap: $sp-6;
   align-items: start;
   margin-bottom: $sp-3;
@@ -169,7 +169,7 @@ $r-late:       #C00000;
 
 .row2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 2fr 3fr; // 40 / 60: more room for notes and the LOT Schedule
   gap: $sp-4;
   align-items: start;
   margin-bottom: $sp-5;
