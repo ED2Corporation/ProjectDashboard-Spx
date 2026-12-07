@@ -38,6 +38,10 @@ interface IWoRow {
   tasks?: ITaskListItem[];
 }
 
+/** PO number as the slides show it: "Purchase #9215" / "Purchase Order 9215" → "9215" */
+export const poLabel = (value?: string): string =>
+  (value || '').replace(/^\s*purchase(\s+order)?\s*/i, '').replace(/^#\s*/, '').trim();
+
 const numericFirst = (a: string, b: string): number =>
   (Number(a) || Infinity) - (Number(b) || Infinity) || a.localeCompare(b);
 
@@ -54,7 +58,7 @@ function buildRows(
       const { need, projected } = woScheduleDates(schedule);
       return {
         project: p,
-        po: p.poNumberCustomer || '',
+        po: poLabel(p.poNumberCustomer),
         wo: p.WorkOrder || p.ProjectNumber || p.Title,
         statusKey: statusMap[p.Title] ?? 'ontime',
         pct: progressMap[p.Title],
@@ -195,7 +199,7 @@ const SummaryTable: React.FC<{ rows: IWoRow[]; executive: boolean }> = ({ rows, 
   );
 };
 
-/** Page 2 — one column per lot: projected date over its quantity.
+/** Page 2 — one column per lot: projected date over its quantity. Executive (plain): no Status column.
  *  Fills the page width: PO / PN / QTY / Status keep a fixed width and the lot columns share the rest;
  *  the text gets smaller as the number of lots grows, so the table never leaves the page. */
 const ScheduleTable: React.FC<{ rows: IWoRow[]; plain: boolean }> = ({ rows, plain }) => {
@@ -211,10 +215,10 @@ const ScheduleTable: React.FC<{ rows: IWoRow[]; plain: boolean }> = ({ rows, pla
     <div style={{ ...S.tableWrap, marginTop: 20 }}>
       <table style={{ ...S.table, fontSize, width: '100%', tableLayout: 'fixed' }}>
         <colgroup>
-          <col style={{ width: 96 }} />
-          <col style={{ width: 120 }} />
+          <col style={{ width: 130 }} />
+          <col style={{ width: 130 }} />
           <col style={{ width: 52 }} />
-          <col style={{ width: 84 }} />
+          {!plain && <col style={{ width: 84 }} />}
           {cols.map(c => <col key={c} />)}
         </colgroup>
         <thead>
@@ -222,7 +226,7 @@ const ScheduleTable: React.FC<{ rows: IWoRow[]; plain: boolean }> = ({ rows, pla
             <th style={th}>PO</th>
             <th style={th}>PN</th>
             <th style={th}>QTY</th>
-            <th style={th}>Status</th>
+            {!plain && <th style={th}>Status</th>}
             <th style={th} colSpan={lotCols}>Target Schedule</th>
           </tr>
         </thead>
@@ -230,10 +234,11 @@ const ScheduleTable: React.FC<{ rows: IWoRow[]; plain: boolean }> = ({ rows, pla
           // One tbody per WO so its two rows (date / qty) never split across PDF pages
           <tbody key={r.project.Title} style={{ ...S.rowBg(i), pageBreakInside: 'avoid' }}>
             <tr>
-              <td style={cell} title={r.po}>{r.po || '—'}</td>
-              <td style={cell} title={r.project.PartNumber}>{r.project.PartNumber || '—'}</td>
+              {/* PO and PN wrap to a second line instead of being cut */}
+              <td style={{ ...cell, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{r.po || '—'}</td>
+              <td style={{ ...cell, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{r.project.PartNumber || '—'}</td>
               <td style={cell}>{r.project.Units ?? '—'}</td>
-              <td style={{ ...cell, whiteSpace: 'normal' }}><StatusText statusKey={r.statusKey} plain={plain} /></td>
+              {!plain && <td style={{ ...cell, whiteSpace: 'normal' }}><StatusText statusKey={r.statusKey} plain={false} /></td>}
               {cols.map(c => {
                 const e = r.schedule[c];
                 const late = !plain && !!e?.late;
@@ -246,7 +251,8 @@ const ScheduleTable: React.FC<{ rows: IWoRow[]; plain: boolean }> = ({ rows, pla
               })}
             </tr>
             <tr>
-              <td style={cell} /><td style={cell} /><td style={cell} /><td style={cell} />
+              <td style={cell} /><td style={cell} /><td style={cell} />
+              {!plain && <td style={cell} />}
               {cols.map(c => <td key={c} style={cell}>{r.schedule[c] ? r.schedule[c].units : ''}</td>)}
             </tr>
           </tbody>
@@ -266,9 +272,19 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
   // Week of the report (Monday): drives the notes of each WO ledger; defaults to the previous week
   const [reportWeek, setReportWeek] = useState(previousReportMonday);
   const executive = viewer === 'executive';
+  // Customer filter (both versions): '' = all customers; the Executive pages also print the customer
+  const [customer, setCustomer] = useState('');
+  const customers = useMemo(
+    () => Array.from(new Set(projects.map(p => (p.Customer || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    [projects]
+  );
+  const customerFilter = customer;
   const rows = useMemo(
-    () => buildRows(projects, statusMap, progressMap, tasksMap),
-    [projects, statusMap, progressMap, tasksMap]
+    () => buildRows(
+      customerFilter ? projects.filter(p => (p.Customer || '').trim() === customerFilter) : projects,
+      statusMap, progressMap, tasksMap
+    ),
+    [projects, customerFilter, statusMap, progressMap, tasksMap]
   );
   const [y, m, d] = appToday().split('-').map(Number);
   const updated = `${m}/${d}/${y}`;
@@ -312,6 +328,18 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
         <div style={S.cardHeader}>
           <span style={S.cardTitle}>{executive ? 'Executive' : 'Operations'} Summary</span>
           {/* The week drives the WO notes, shown only in the Operations ledgers */}
+          {customers.length > 0 && (
+            <select
+              style={S.weekInput}
+              value={customer}
+              onChange={e => setCustomer(e.target.value)}
+              title="Show the work orders of one customer"
+              aria-label="Customer"
+            >
+              <option value="">All customers</option>
+              {customers.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          )}
           {!executive && (
             <>
               <span style={S.weekLabel}>Week {fmtWeekRange(reportWeek)}</span>
@@ -334,7 +362,7 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
           {/* ── Page 1: summary ─────────────────────────────────────────── */}
           <div style={pageStyle(false)}>
             {executive ? (
-              <PageHeader title="Production Purchase & Work Order Summary" subtitle="Executive Summary Readout" updated={updated} />
+              <PageHeader title="Production Purchase & Work Order Summary" subtitle={customerFilter ? `Executive Summary Readout · Customer: ${customerFilter}` : 'Executive Summary Readout'} updated={updated} />
             ) : (
               <PageHeader title="Work Order Summary" subtitle="Operations Summary Readout" updated={updated} />
             )}
@@ -347,7 +375,7 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
 
           {/* ── Page 2: Production Purchase Order Schedule ──────────────── */}
           <div style={pageStyle(executive || rows.length === 0)}>
-            <PageHeader title="Production Purchase Order Schedule" subtitle="Execution Readout" />
+            <PageHeader title="Production Purchase Order Schedule" subtitle={executive && customerFilter ? `Execution Readout · Customer: ${customerFilter}` : 'Execution Readout'} />
             {!executive && <IndicatorBand rows={rows} />}
             {rows.length > 0 && <ScheduleTable rows={rows} plain={executive} />}
           </div>

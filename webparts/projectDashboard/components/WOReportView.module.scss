@@ -161,7 +161,8 @@ $r-late:       #C00000;
 
 .row1 {
   display: grid;
-  grid-template-columns: 2fr 3fr; // 40 / 60: more room for notes and the LOT Schedule
+  // 40 / 60; minmax(0, …) keeps each column in its own area (a wide table never runs into the other one)
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: $sp-6;
   align-items: start;
   margin-bottom: $sp-3;
@@ -169,7 +170,8 @@ $r-late:       #C00000;
 
 .row2 {
   display: grid;
-  grid-template-columns: 2fr 3fr; // 40 / 60: more room for notes and the LOT Schedule
+  // 40 / 60; minmax(0, …) keeps each column in its own area (a wide table never runs into the other one)
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: $sp-4;
   align-items: start;
   margin-bottom: $sp-5;
@@ -177,6 +179,7 @@ $r-late:       #C00000;
 
 .rowCell {
   min-width: 0;
+  overflow-x: auto;   // last resort on narrow screens: scroll inside the column, never overlap
   display: flex;
   flex-direction: column;
   gap: $sp-3;
@@ -241,18 +244,18 @@ $r-late:       #C00000;
   print-color-adjust: exact;
 
   th {
-    padding: 10px 8px;
+    padding: 10px 6px;
     text-align: center;
     font-weight: 700;
     color: $r-text;
-    white-space: nowrap;
+    white-space: normal;  // long headers wrap instead of widening the table
     background: $r-th;
     border-right: 2px solid #fff;
     &:last-child { border-right: none; }
   }
 
   td {
-    padding: 10px 8px;
+    padding: 10px 6px;
     text-align: center;
     color: $r-text;
     vertical-align: middle;
@@ -264,7 +267,7 @@ $r-late:       #C00000;
 
 .colNum    { width: 36px; }
 .colPhase  { text-align: left !important; }
-.colMetric { width: 90px; }
+.colMetric { width: 64px; }
 
 .colLotNum   { width: 72px; white-space: nowrap; }
 .colShipment { width: 64px; }

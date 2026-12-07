@@ -22,6 +22,16 @@ export interface IRelease {
 
 export const RELEASES: IRelease[] = [
   {
+    version: '1.1.1.8',
+    date: '2026-12-04',
+    items: [
+      { area: 'Report', text: 'Customer filter in the report header (Executive and Operations): All customers or one customer filters the tables, the indicators, the WO pages and the PDF. In Executive the subtitles name the customer.' },
+      { area: 'Report', text: 'Executive: the Production Purchase Order Schedule no longer shows the Status column.' },
+      { area: 'Report', text: 'PO numbers show as on the slides ("Purchase #9215" → "9215"); PO and PN columns are wider and wrap to a second line instead of being cut.' },
+      { area: 'WO Report', text: 'Work Order Execution and LOT Schedule no longer overlap: each table stays in its own column (40 / 60) and long headers wrap.' },
+    ],
+  },
+  {
     version: '1.1.1.7',
     date: '2026-12-04',
     items: [
