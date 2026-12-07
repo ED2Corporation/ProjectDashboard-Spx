@@ -243,7 +243,7 @@ const WOReportView: React.FC<WOReportViewProps> = ({
       arr.push(n);
       map.set(n.section, arr);
     }
-    map.forEach((arr, key) => map.set(key, arr.sort((a, b) => b.createdAt.localeCompare(a.createdAt))));
+    map.forEach((arr, key) => map.set(key, arr.sort((a, b) => a.createdAt.localeCompare(b.createdAt))));
     return map;
   }, [localReportNotes, reportDate]);
 
