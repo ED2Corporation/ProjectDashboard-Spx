@@ -408,7 +408,7 @@ $r-late:       #C00000;
 }
 
 .notesSectionTitle {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   color: $r-text;
 }
@@ -442,9 +442,9 @@ $r-late:       #C00000;
 }
 
 .notesItem {
-  font-size: 12px;
+  font-size: 16px;
   color: $r-text;
-  line-height: 1.35;
+  line-height: 1.4;
   &:hover .noteIconBar { opacity: 1; }
 }
 
