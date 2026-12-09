@@ -452,7 +452,7 @@ const WOReportView: React.FC<WOReportViewProps> = ({
         {/* Row 2: subtitle + gate badges */}
         <div className={styles.pageHeaderRow2}>
           <div className={styles.pageLabel}>
-            Individual Purchase &amp; Work Order Detail Ledgers
+            Individual Work Orders Detail Ledgers
           </div>
           {canEdit && (
             <div className={styles.gateSelectorRow} data-no-print>

@@ -1,5 +1,5 @@
 import { ITaskListItem } from '../../../../models';
-import { buildLotProgress, buildLotSchedule, fmtScheduleDate, lotEndRange, woScheduleDates } from '../LotSchedule';
+import { buildLotProgress, buildMonthColumns, fmtMonthLabel, buildLotSchedule, fmtScheduleDate, lotEndRange, woScheduleDates } from '../LotSchedule';
 import { fmtLongDate } from '../ReportStyle';
 
 const lotTask = (id: string, name: string, lotNo: number, finish: string, complete = 0): ITaskListItem => ({
@@ -60,5 +60,23 @@ describe('LotSchedule', () => {
     expect(fmtLongDate('2026-12-12')).toBe('December 12th, 2026');
     expect(fmtLongDate('2026-12-22')).toBe('December 22nd, 2026');
     expect(fmtLongDate('')).toBe('TBD');
+  });
+});
+
+describe('Target Schedule months', () => {
+  it('fills every month between the first and the last delivery', () => {
+    expect(buildMonthColumns(['2026-12-18', '2027-02-01', '2026-12-05'])).toEqual(['2026-12', '2027-01', '2027-02']);
+  });
+
+  it('keeps only the months with deliveries when the range is too long', () => {
+    expect(buildMonthColumns(['2025-02-19', '2026-03-11', '2026-03-18'], 12)).toEqual(['2025-02', '2026-03']);
+  });
+
+  it('returns no columns without dates', () => {
+    expect(buildMonthColumns(['', ''])).toEqual([]);
+  });
+
+  it('formats the month header', () => {
+    expect(fmtMonthLabel('2026-12')).toBe('Dec-26');
   });
 });
