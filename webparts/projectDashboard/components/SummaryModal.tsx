@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IProjectCatalogItem } from '../../../models/IProjectService';
 import { ITaskListItem } from '../../../models';
-import { buildLotProgress, buildLotSchedule, buildMonthColumns, fmtMonthLabel, fmtScheduleDate, ILotScheduleEntry, lotDeliveryDate, woScheduleDates } from '../utils/LotSchedule';
+import { buildLotProgress, buildLotSchedule, fmtScheduleDate, ILotScheduleEntry, lotDeliveryDate, woScheduleDates } from '../utils/LotSchedule';
 import { ensureReportFont, REPORT_FONT, REPORT_LATE, WO_STATUS_COLOR, WO_STATUS_LABEL, WoStatusKey } from '../utils/ReportStyle';
 import { appToday } from '../utils/DateUtils';
 import { GroupByGate } from '../utils/GroupByGate';
@@ -12,7 +12,7 @@ import WOReportView, { fmtWeekRange, previousReportMonday, snapToMonday } from '
 // Summary report (replica of the approved PPT slides), one version per viewer:
 //  executive  — discreet: no indicators, colors or alerts (may be shared with suppliers)
 //  operations — indicators band, status colors and late projections
-// Page 1 (both): summary and Target Schedule (Gantt by month) in one table.
+// Page 1 (both): summary and Target Schedule (one column per lot: date / units) in one table.
 // Operations adds the indicators, the WO Status in color, late deliveries in red and one WO ledger per WO.
 
 export interface SummaryModalProps {
@@ -154,91 +154,80 @@ const StatusText: React.FC<{ statusKey: WoStatusKey; plain: boolean }> = ({ stat
   <span style={plain ? undefined : { color: WO_STATUS_COLOR[statusKey] }}>{WO_STATUS_LABEL[statusKey] ?? 'ON TRACK'}</span>
 );
 
-/** Summary and Target Schedule in one table. The schedule is a Gantt by month:
- *  one column per month, each delivery as "day (units)" (one line per lot), and a neutral gray
- *  bar from the first to the last delivery month of each WO. Fills the page width.
- *  Executive (plain): no status, no colors. Operations: WO Status in color, late deliveries in red. */
+/** Summary and Target Schedule in one table. Target Schedule: one column per lot (by delivery date),
+ *  projected date on the first row and units on the second; each WO keeps one background (alternating).
+ *  Fills the page width. Executive (plain): no status, no colors. Operations: WO Status in color,
+ *  late deliveries in red. */
 const WoScheduleTable: React.FC<{ rows: IWoRow[]; plain: boolean }> = ({ rows, plain }) => {
-  // Only the months that have a delivery (no empty months)
-  const months = buildMonthColumns(([] as string[]).concat(...rows.map(r => r.schedule.map(lotDeliveryDate))), 0);
-  const fontSize = months.length <= 6 ? 15 : months.length <= 9 ? 13 : 12;
+  const sorted = rows.map(r => r.schedule.slice().sort((a, b) => lotDeliveryDate(a).localeCompare(lotDeliveryDate(b))));
+  const lotCols = Math.max(1, ...sorted.map(s => s.length));
+  const cols = Array.from({ length: lotCols }, (_, c) => c);
+  const fontSize = lotCols <= 6 ? 15 : lotCols <= 9 ? 13 : 12;
   const cell: React.CSSProperties = {
-    padding: months.length <= 9 ? '8px 6px' : '6px 3px', textAlign: 'center', borderRight: '2px solid #fff',
+    padding: lotCols <= 9 ? '8px 6px' : '6px 3px', textAlign: 'center', borderRight: '2px solid #fff',
     whiteSpace: 'normal', overflowWrap: 'anywhere', verticalAlign: 'top',
   };
+  const lotCell: React.CSSProperties = { ...cell, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
   const th: React.CSSProperties = { ...S.th, padding: '10px 6px', whiteSpace: 'normal' };
   // WO, Part Number, Qty, [WO Status], Overall, Need Date, Projected Date — relative weights,
-  // scaled to BASE_SHARE % of the width; the Target Schedule months share the rest
+  // scaled to BASE_SHARE % of the width; the Target Schedule lots share the rest
   // Executive 40 / 60; Operations 45 / 55 (one more column: WO Status)
   const BASE_SHARE = plain ? 40 : 45;
   // Date columns get extra weight so "Projected Date" and "19-Feb-27" fit in the PDF (Part Number wraps if needed)
   const weights = plain ? [6, 12, 5, 7, 9, 11] : [5, 12, 5, 8, 6, 7, 7];
   const totalWeight = weights.reduce((a, b) => a + b, 0);
   const baseCols = weights.map(w => (w / totalWeight) * BASE_SHARE);
-  // Gantt bar in two grays (alternating rows) so each WO row stays readable across the months
-  const bar = (row: number): string => (row % 2 ? '#E2E6EC' : '#ECEFF3');
   return (
     <div style={{ ...S.tableWrap, marginTop: 24 }}>
       <table style={{ ...S.table, fontSize, width: '100%', tableLayout: 'fixed' }}>
-        {/* BASE_SHARE / rest: the WO columns and the Target Schedule months */}
+        {/* BASE_SHARE / rest: the WO columns and the Target Schedule lots */}
         <colgroup>
           {baseCols.map((w, c) => <col key={c} style={{ width: `${w}%` }} />)}
-          {months.map(m => <col key={m} style={{ width: `${(100 - BASE_SHARE) / months.length}%` }} />)}
+          {cols.map(c => <col key={`lot${c}`} style={{ width: `${(100 - BASE_SHARE) / lotCols}%` }} />)}
         </colgroup>
         <thead>
           <tr>
-            <th style={th} rowSpan={2}>WO</th>
-            <th style={th} rowSpan={2}>Part Number</th>
-            <th style={th} rowSpan={2}>Qty</th>
-            {!plain && <th style={th} rowSpan={2}>WO Status</th>}
-            <th style={th} rowSpan={2}>Overall</th>
-            <th style={th} rowSpan={2}>Need Date</th>
-            <th style={th} rowSpan={2}>Projected Date</th>
-            {months.length > 0 && <th style={{ ...th, borderBottom: '2px solid #fff' }} colSpan={months.length}>Target Schedule</th>}
-          </tr>
-          <tr>
-            {months.map(m => <th key={m} style={th}>{fmtMonthLabel(m)}</th>)}
+            <th style={th}>WO</th>
+            <th style={th}>Part Number</th>
+            <th style={th}>Qty</th>
+            {!plain && <th style={th}>WO Status</th>}
+            <th style={th}>Overall</th>
+            <th style={th}>Need Date</th>
+            <th style={th}>Projected Date</th>
+            <th style={th} colSpan={lotCols}>Target Schedule</th>
           </tr>
         </thead>
-        <tbody>
-          {rows.map((r, i) => {
-            const byMonth = new Map<string, ILotScheduleEntry[]>();
-            r.schedule.forEach(e => {
-              const d = lotDeliveryDate(e);
-              if (!d) return;
-              const key = d.slice(0, 7);
-              byMonth.set(key, [...(byMonth.get(key) ?? []), e]);
-            });
-            const used = months.filter(m => byMonth.has(m));
-            const first = months.indexOf(used[0]);
-            const last = months.indexOf(used[used.length - 1]);
-            return (
-              <tr key={r.project.Title} style={{ ...S.rowBg(i), pageBreakInside: 'avoid' }}>
-                <td style={cell}>{r.wo}</td>
-                <td style={cell}>{r.project.PartNumber || '—'}</td>
-                <td style={{ ...cell, whiteSpace: 'nowrap' }}>{r.project.Units ?? '—'}</td>
-                {!plain && <td style={cell}><StatusText statusKey={r.statusKey} plain={false} /></td>}
-                <td style={cell}>{pctText(r.pct)}</td>
-                <td style={{ ...cell, whiteSpace: 'nowrap' }}>{fmt(r.need)}</td>
-                <td style={{ ...cell, whiteSpace: 'nowrap' }}>{fmt(r.projected)}</td>
-                {months.map((m, c) => {
-                  const lots = (byMonth.get(m) ?? []).slice().sort((a, b) => lotDeliveryDate(a).localeCompare(lotDeliveryDate(b)));
-                  const inBar = used.length > 0 && c >= first && c <= last;
+        {rows.map((r, i) => {
+          const lots = sorted[i];
+          return (
+            // One tbody per WO so its two rows (date / units) never split across PDF pages
+            <tbody key={r.project.Title} style={{ ...S.rowBg(i), pageBreakInside: 'avoid' }}>
+              <tr>
+                <td style={cell} rowSpan={2}>{r.wo}</td>
+                <td style={cell} rowSpan={2}>{r.project.PartNumber || '—'}</td>
+                <td style={{ ...cell, whiteSpace: 'nowrap' }} rowSpan={2}>{r.project.Units ?? '—'}</td>
+                {!plain && <td style={cell} rowSpan={2}><StatusText statusKey={r.statusKey} plain={false} /></td>}
+                <td style={cell} rowSpan={2}>{pctText(r.pct)}</td>
+                <td style={{ ...cell, whiteSpace: 'nowrap' }} rowSpan={2}>{fmt(r.need)}</td>
+                <td style={{ ...cell, whiteSpace: 'nowrap' }} rowSpan={2}>{fmt(r.projected)}</td>
+                {cols.map(c => {
+                  const e = lots[c];
+                  const late = !plain && !!e?.late;
                   return (
-                    <td key={m} style={{ ...cell, ...(inBar ? { background: bar(i) } : {}) }}>
-                      {lots.map((e, k) => (
-                        <div key={k} style={{ whiteSpace: 'nowrap', ...(!plain && e.late ? { color: REPORT_LATE } : {}) }}
-                          title={!plain && e.late ? 'Projected after the PO delivery date' : undefined}>
-                          {Number(lotDeliveryDate(e).slice(8, 10))} ({e.units})
-                        </div>
-                      ))}
+                    <td key={c} style={{ ...lotCell, paddingBottom: 1, ...(late ? { color: REPORT_LATE } : {}) }}
+                      title={late ? 'Projected after the PO delivery date' : undefined}>
+                      {e ? fmt(lotDeliveryDate(e)) : ''}
                     </td>
                   );
                 })}
               </tr>
-            );
-          })}
-        </tbody>
+              <tr>
+                {/* Date and units close together: little padding between the two rows */}
+                {cols.map(c => <td key={c} style={{ ...lotCell, paddingTop: 1 }}>{lots[c] ? lots[c].units : ''}</td>)}
+              </tr>
+            </tbody>
+          );
+        })}
       </table>
     </div>
   );
@@ -341,7 +330,7 @@ const SummaryModal: React.FC<SummaryModalProps> = ({ projects, statusMap, progre
         <div style={S.cardBody}>
         <div ref={reportRef} style={S.report}>
 
-          {/* ── Page 1: summary + Target Schedule (Gantt) ─────────────────── */}
+          {/* ── Page 1: summary + Target Schedule ─────────────────────────── */}
           <div style={pageStyle(executive || rows.length === 0)}>
             {executive ? (
               <PageHeader title="Production Work Order Summary" subtitle={customerFilter ? `Executive Summary Readout · Customer: ${customerFilter}` : 'Executive Summary Readout'} updated={updated} />

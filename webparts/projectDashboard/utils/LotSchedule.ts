@@ -95,29 +95,6 @@ export const fmtScheduleDate = (ymd: string, currentYear = new Date().getFullYea
   return y === currentYear ? base : `${base}-${String(y).slice(2)}`;
 };
 
-/** "2026-12" → "Dec-26" (header of a Target Schedule month column). */
-export const fmtMonthLabel = (ym: string): string => {
-  const [y, m] = (ym || "").split("-").map(Number);
-  return y && m ? `${MONTHS[m - 1]}-${String(y).slice(2)}` : "—";
-};
-
 /** Delivery date of a lot: projection when the plan has it, otherwise the commitment. */
 export const lotDeliveryDate = (e: ILotScheduleEntry): string => e.projected || e.eta;
 
-/**
- * Month columns ("YYYY-MM") of the Target Schedule (Gantt):
- * every month from the first to the last delivery; when that range is longer than
- * `maxContinuous` months, only the months that have a delivery (so the table fits the page).
- */
-export const buildMonthColumns = (dates: string[], maxContinuous = 12): string[] => {
-  const used = Array.from(new Set(dates.filter(Boolean).map(d => d.slice(0, 7)))).sort();
-  if (used.length === 0) return [];
-  const [y0, m0] = used[0].split("-").map(Number);
-  const [y1, m1] = used[used.length - 1].split("-").map(Number);
-  const span = (y1 - y0) * 12 + (m1 - m0) + 1;
-  if (span > maxContinuous) return used;
-  return Array.from({ length: span }, (_, i) => {
-    const t = (m0 - 1) + i;
-    return `${y0 + Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
-  });
-};

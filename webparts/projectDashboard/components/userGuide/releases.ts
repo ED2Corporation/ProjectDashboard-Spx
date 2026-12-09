@@ -26,7 +26,7 @@ export const RELEASES: IRelease[] = [
     date: '2026-12-09',
     items: [
       { area: 'Report', text: 'The reports focus on the work orders: PO Number, Customer and PO columns removed, titles without "Purchase", rows sorted by WO.' },
-      { area: 'Report', text: 'Summary and Target Schedule merged in one table: WO, Part Number, Qty, (WO Status), Overall, Need Date, Projected Date and a Gantt by month — one column per month with deliveries, each delivery as "day (units)" (one line per lot), and a light gray bar from the first to the last delivery month of each WO (two tones, alternating rows). Rows aligned to the top.' },
+      { area: 'Report', text: 'Summary and Target Schedule merged in one table: WO, Part Number, Qty, (WO Status), Overall, Need Date, Projected Date and the Target Schedule — one column per lot, projected date on the first row and units on the second. Each WO keeps one background (alternating); rows aligned to the top.' },
       { area: 'Report', text: 'Executive: one page, "Production Work Order Summary", base / schedule 40 / 60. Operations: "Work Order Summary" with the indicators, WO Status in color and late deliveries in red, base / schedule 45 / 55, then one page per WO. The separate Production Purchase Order Schedule page is gone.' },
       { area: 'Report', text: 'PDF: narrower page margin and wider date columns, so "Projected Date" and the dates fit.' },
       { area: 'WO Report', text: 'Subtitle "Individual Work Orders Detail Ledgers". Notes of each group in the order they were added (oldest first).' },
